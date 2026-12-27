@@ -182,7 +182,7 @@ def _conferir_estrutura(planilha: Planilha, contrato: Contrato, resultado: Resul
 
 
 def _conferir_linhas(planilha: Planilha, contrato: Contrato, posicoes: dict[str, int], r: Resultado) -> None:
-    plano = [(nome, posicoes.get(nome), c, _conversor(c)) for nome, c in contrato.colunas.items()]
+    plano = [(nome, posicoes.get(nome), c, conversor(c)) for nome, c in contrato.colunas.items()]
     largura = len(planilha.cabecalho)
     for linha in planilha.linhas:
         if problema := _largura(linha, largura, bool(planilha.separador)):
@@ -247,7 +247,8 @@ def _mostrar(bruto: str, coluna: Coluna) -> str:
     return texto[:200]
 
 
-def _conversor(coluna: Coluna) -> Callable[[str], Convertido]:
+def conversor(coluna: Coluna) -> Callable[[str], Convertido]:
+    """Função que converte e confere um valor, conforme a coluna do contrato."""
     match coluna.tipo:
         case "cnpj":
             return cnpj.converter

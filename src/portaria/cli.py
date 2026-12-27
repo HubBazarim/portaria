@@ -8,12 +8,12 @@ from typing import Annotated
 import typer
 
 from portaria import config
-from portaria.core import devolutiva, rascunho
+from portaria.core import devolutiva, mapeamento, rascunho
 from portaria.core.banco import Banco, ErroBanco
 from portaria.core.carga import carregar as carregar_lote
 from portaria.core.carga import historico as listar_lotes
 from portaria.core.contrato import Contrato, ErroContrato, carregar, ler_texto, localizar, normalizar
-from portaria.core.leitura import ErroLeitura, ler_caminho
+from portaria.core.leitura import ErroLeitura, Planilha, ler_caminho
 from portaria.core.validacao import Resultado, validar_arquivo
 
 app = typer.Typer(
@@ -68,6 +68,8 @@ def check(
     _, c = _abrir(contrato)
     resultado = validar_arquivo(_existe(arquivo), c)
     _resumo(resultado, mostrar)
+    if any(o.regra == "coluna_faltando" for o in resultado.estrutura):
+        typer.echo(f'Título diferente? Tente: portaria mapear "{arquivo}" -c {contrato}')
     raise typer.Exit(CODIGOS[resultado.status])
 
 
@@ -87,6 +89,59 @@ def load(arquivo: ArquivoArg, contrato: ContratoOpt) -> None:
         for caminho in devolutiva.salvar(d, config.pasta_devolutivas()):
             typer.echo(f"  {caminho}")
     raise typer.Exit(CODIGOS[carga.status])
+
+
+@app.command()
+def mapear(
+    arquivo: ArquivoArg,
+    contrato: ContratoOpt,
+    aceitar: Annotated[
+        list[str] | None, typer.Option(help="Aprova direto um par TÍTULO=coluna. Pode repetir.")
+    ] = None,
+) -> None:
+    """Sugere o de-para das colunas que faltam. Só grava o que você aprovar."""
+    caminho, c = _abrir(contrato)
+    planilha = ler_caminho(
+        _existe(arquivo),
+        c.arquivo.max_mb,
+        formatos=c.arquivo.formatos,
+        aba=c.arquivo.aba,
+        max_linhas=c.arquivo.max_linhas,
+    )
+    titulos, faltando = mapeamento.pendencias(c, planilha)
+    aprovados: dict[str, str] = {}
+    if aceitar:
+        for par in aceitar:
+            titulo, _, coluna = par.rpartition("=")
+            if titulo not in titulos or coluna not in faltando:
+                raise ErroUso(
+                    f"Par inválido: {par}. Títulos sem dono: {titulos}. Colunas que faltam: {faltando}."
+                )
+            aprovados[titulo] = coluna
+    else:
+        for s in _sugestoes(c, planilha):
+            alerta = "o modelo sugeriu; confira o significado" if s.origem == "modelo" else "nome parecido"
+            if typer.confirm(f"'{s.titulo}' é a coluna '{s.coluna}'? ({alerta})", default=False):
+                aprovados[s.titulo] = s.coluna
+    if not aprovados:
+        sobra = f" Ainda faltam: {', '.join(faltando)}." if faltando else ""
+        typer.echo(f"Nada a mapear.{sobra}")
+        return
+    novo = mapeamento.gravar_apelidos(caminho, aprovados)
+    plural = "apelido gravado" if len(aprovados) == 1 else "apelidos gravados"
+    typer.echo(f"{len(aprovados)} {plural} em {caminho}. O contrato agora é a versão {novo.versao}.")
+
+
+def _sugestoes(c: Contrato, planilha: Planilha) -> list[mapeamento.Sugestao]:
+    from portaria.llm import depara
+    from portaria.llm.cliente import LLMIndisponivel
+
+    achadas = mapeamento.sugerir(c, planilha)
+    try:
+        achadas += depara.sugerir(c, planilha, achadas)
+    except LLMIndisponivel as motivo:
+        typer.echo(f"Sem ajuda do modelo: {motivo}", err=True)
+    return achadas
 
 
 @app.command()

@@ -51,3 +51,10 @@ Contrato sem chave não tem como substituir: a visão mostra a soma de todos os 
 
 ## D11 · `.env` com senha para o Docker — padrão
 O compose não sobe sem `POSTGRES_PASSWORD`. Uma senha de exemplo no arquivo seria um segredo no código.
+
+## D12 · `portaria mapear`, comando novo — padrão
+A SPEC pede aprovação do de-para e não diz por qual comando. `check` e `load` só avisam que ele existe:
+assim o modelo nunca roda dentro de uma carga.
+
+## D13 · `cloud` é o Ollama Cloud — padrão
+Usa o mesmo cliente do modo local, sem dependência nova. Não foi testado de verdade, porque exige conta.

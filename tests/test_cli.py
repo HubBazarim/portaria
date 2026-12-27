@@ -81,3 +81,25 @@ def test_banco_inacessivel_vira_mensagem_e_nao_rastro_de_erro(pasta, samples, ca
     monkeypatch.setenv("PORTARIA_DB", str(pasta / "arquivo" / "banco.db"))
     codigo, texto = rodar(capsys, "load", samples / "limpo.csv", "-c", "vendas")
     assert (codigo, "PORTARIA_DB" in texto, "Traceback" in texto) == (3, True, False)
+
+
+def test_mapear_so_grava_o_que_foi_aprovado(pasta, samples, capsys, monkeypatch):
+    arquivo = samples / "estrutura_quebrada.csv"
+    codigo, texto = rodar(capsys, "check", arquivo, "-c", "vendas")
+    assert (codigo, "portaria mapear" in texto) == (2, True)
+    respostas = iter([True, False])
+    monkeypatch.setattr("typer.confirm", lambda *a, **k: next(respostas))
+    codigo, texto = rodar(capsys, "mapear", arquivo, "-c", "vendas")
+    assert (codigo, "1 apelido gravado" in texto) == (0, True)
+    c = carregar(pasta / "contracts" / "vendas.yaml")
+    assert (c.colunas["cnpj"].apelidos, c.colunas["data_venda"].apelidos) == (["CNPJ do Cliente"], [])
+    assert rodar(capsys, "mapear", arquivo, "-c", "vendas", "--aceitar", "dt_venda=data_venda")[0] == 0
+    assert rodar(capsys, "load", arquivo, "-c", "vendas")[0] == 0
+    codigo, texto = rodar(capsys, "mapear", arquivo, "-c", "vendas")
+    assert (codigo, "Nada a mapear" in texto) == (0, True)
+
+
+def test_mapear_recusa_par_que_nao_existe(pasta, samples, capsys):
+    arquivo = samples / "estrutura_quebrada.csv"
+    for par in ("dt_venda", "nao_tem=cnpj", "dt_venda=nao_tem"):
+        assert rodar(capsys, "mapear", arquivo, "-c", "vendas", "--aceitar", par)[0] == 3

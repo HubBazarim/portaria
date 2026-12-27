@@ -6,7 +6,7 @@
 | 1 | Leitura segura e regras BR | pronta |
 | 2 | Contrato, validação e quarentena | pronta |
 | 3 | Carga, devolutiva e web | pronta |
-| 4 | De-para assistido, v1.0 | |
+| 4 | De-para assistido, v1.0 | pronta |
 | 5 | v1.1 Cartório | |
 | 6 | v1.2 Conciliação | |
 | 7 | v1.3 Chaves | |
@@ -41,3 +41,8 @@ saudáveis; enviar o mesmo arquivo duas vezes pela página manteve um lote só.
 |---|---|---|---|---|
 | CSV | 100.000 | 3,4 s | 0,7 s | 4,1 s |
 | XLSX | 100.000 | 16,4 s | 0,7 s | 17,1 s |
+
+### Fase 4 (v1.0)
+`python -m pytest -q -n auto` → 177 passed, 11 skipped. `python scripts/avaliar_depara.py` com qwen3 4B: 21 de 21
+títulos certos, mas 6 de 8 armadilhas ligadas por engano; com llama3.1 8B: 20 de 21 e 8 de 8. Conclusão: o
+modelo ajuda a achar, e não pode decidir. O modo `cloud` (Ollama Cloud) só foi testado com um dublê: exige conta e chave.

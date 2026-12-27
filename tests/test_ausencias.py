@@ -44,9 +44,11 @@ def test_falta_e_avisada_e_continua_no_total(banco, enviar):
     (f,) = r.devolutiva.faltas
     assert (f.periodo, f.faltaram, f.vieram, f.valor, f.retiradas) == ("2026-11", 1, 2, 15000, 0)
     texto = devolutiva.mensagem(r.devolutiva)
-    assert "2026-11: 1 linha que veio antes não está neste arquivo (R$ 150,00): 3 / 1." in texto
-    assert "Continua no total até alguém confirmar" in texto
-    assert "com um ponto a confirmar" in texto.splitlines()[0] and "tudo certo" not in texto
+    assert (
+        "1. Novembro de 2026: 1 linha que veio antes não está neste arquivo, no valor de R$ 150,00 (pedido_id / item): "
+        "3 / 1. Ela foi cancelada ou faltou por engano? Até a sua resposta, ela continua no total." in texto
+    )
+    assert "com 1 ponto a confirmar" in texto.splitlines()[0] and "tudo certo" not in texto
 
 
 def test_retirar_e_devolver(banco, vendas, enviar):
@@ -54,7 +56,11 @@ def test_retirar_e_devolver(banco, vendas, enviar):
     lote = enviar(linha("1")).carga.lote_id
     assert decidir(banco, vendas, lote, retirar=True) == 2
     assert total(banco) == {"1": 1000}
-    assert "Foram retiradas do total" in devolutiva.mensagem(devolutiva.do_banco(banco, lote))
+    d = devolutiva.do_banco(banco, lote)
+    assert d.faltas[0].situacao == "Foram retiradas do total."
+    assert d.titulo == "Arquivo aceito" and "tudo certo" in devolutiva.mensagem(
+        d
+    )  # não há mais o que perguntar
     assert banco.consultar("SELECT COUNT(*) AS n FROM dados_vendas_mensais")[0]["n"] == 4  # nada é apagado
     assert decidir(banco, vendas, lote, retirar=True) == 0
     assert decidir(banco, vendas, lote, retirar=False) == 2
@@ -91,7 +97,9 @@ def test_arquivo_parcial_e_apontado(enviar):
     enviar(*(linha(str(i)) for i in range(10)))
     r = enviar(linha("0", "2,00"))
     assert r.devolutiva.faltas[0].parcial
-    assert "Parece que o arquivo veio incompleto" in devolutiva.mensagem(r.devolutiva)
+    assert "Faltou mais do que veio (1): confira se este é o arquivo certo." in devolutiva.mensagem(
+        r.devolutiva
+    )
 
 
 def test_decidir_por_mes(banco, vendas, enviar):
@@ -179,10 +187,13 @@ def test_parcela_que_some_de_uma_chave_repetida_e_avisada(banco, pagar):
     d = pagar(("R1", "1.000,00"), ("R2", "50,00"))
     assert comissao(banco) == 105_000
     assert [o["valor"] for o in d.encolheram] == ["R1"]
-    assert "2 linhas no lote 1 (R$ 1.800,00) e agora veio com 1 (R$ 1.000,00)" in d.encolheram[0]["mensagem"]
+    assert (
+        "recibo R1: tinha 2 linhas em novembro de 2026 no lote 1 (R$ 1.800,00) e agora veio com 1 (R$ 1.000,00)"
+        in d.encolheram[0]["mensagem"]
+    )
     assert d.titulo == "Arquivo aceito, com ponto a confirmar"
     texto = devolutiva.mensagem(d)
-    assert ("tudo certo" in texto, "Faltou alguma linha no arquivo?" in texto) == (False, True)
+    assert ("tudo certo" in texto, "Se faltou linha, reenvie o arquivo completo." in texto) == (False, True)
     assert "Vieram com menos linhas que antes" in devolutiva.relatorio_html(d)
     assert recebidos(banco)[0]["pontos"] == ["1 item com menos linhas"]
     assert pagar(("R1", "1.000,00")).encolheram == []  # o aviso é de quem mudou, não se repete
@@ -194,7 +205,10 @@ def test_parcela_a_mais_ou_em_quarentena_nao_e_parcela_a_menos(pagar):
     assert pagar(("R1", "1,00"), ("R1", "2,00"), ("R1", "3,00")).encolheram == []
     ruins = [(f"R{i}", "5,00") for i in range(2, 9)]
     d = pagar(("R1", "1,00"), ("R1", "2,00"), ("R1", "60.000,00"), *ruins)
-    assert (d.status, d.encolheram) == ("COM_QUARENTENA", [])  # a terceira veio, e a pessoa já sabe dela
+    assert (
+        d.status == "COM_QUARENTENA"
+    )  # a terceira veio, mas até ser corrigida o valor dela está fora do total
+    assert "o resto ficou em quarentena e está fora do total" in d.encolheram[0]["mensagem"]
 
 
 def test_amostra_sem_parcela_bate_com_o_gabarito(banco, samples, gabarito):
@@ -251,3 +265,92 @@ def test_decisao_tardia_nao_leva_a_culpa_do_que_outro_lote_mudou(banco, vendas, 
     assert (alertas(2), alertas(3)) == ([(2000, 1500)], [(2500, 52500)])
     decidir(banco, vendas, 2, retirar=False)
     assert (alertas(2), alertas(3)) == ([(2000, 2500)], [(2500, 52500)])
+
+
+def test_dizer_que_nao_foi_cancelada_encerra_a_pergunta(banco, vendas, enviar):
+    enviar(linha("1"), linha("2"))
+    enviar(linha("1", "11,00"))
+    assert decidir(banco, vendas, 2, retirar=False) == 1
+    d = devolutiva.do_banco(banco, 2)
+    assert (d.faltas[0].situacao, d.perguntas) == ("Foi confirmada e segue no total.", [])
+    assert recebidos(banco)[0]["pontos"] == []
+    d = enviar(linha("1", "12,00")).devolutiva  # continua faltando, mas a resposta já foi dada
+    assert (d.faltas[0].mantidas, d.perguntas) == (1, [])
+    assert total(banco) == {"1": 1200, "2": 1000}
+    assert decidir(banco, vendas, 3, retirar=True) == 1  # dá para mudar de ideia
+    assert total(banco) == {"1": 1200}
+
+
+# --- parcelas em meses diferentes ---
+
+
+def por_mes(banco):
+    linhas = banco.consultar("SELECT pago_em, comissao_centavos AS c FROM atual_comissoes")
+    soma = {}
+    for x in linhas:
+        soma[str(x["pago_em"])[:7]] = soma.get(str(x["pago_em"])[:7], 0) + int(x["c"])
+    return soma
+
+
+@pytest.fixture
+def pagar_em(banco):
+    def _pagar(*linhas, contrato=COMISSOES):
+        texto = "recibo;cpf;pago_em;comissao;situacao;observacao;centro\n" + "".join(
+            f"{r};111.444.777-35;{data};{valor};paga;;\n" for r, data, valor in linhas
+        )
+        return receber(banco, validar_conteudo(texto.encode(), "c.csv", contrato)).devolutiva
+
+    return _pagar
+
+
+def test_parcela_de_um_mes_nao_apaga_a_do_mes_anterior(banco, pagar_em):
+    pagar_em(("R1", "05/10/2026", "1.000,00"), ("R2", "06/10/2026", "50,00"))
+    d = pagar_em(("R1", "05/11/2026", "800,00"), ("R3", "06/11/2026", "70,00"))
+    assert por_mes(banco) == {"2026-10": 105_000, "2026-11": 87_000}
+    assert d.perguntas == []
+
+
+def test_no_mesmo_mes_o_envio_novo_continua_valendo_no_lugar_do_antigo(banco, pagar_em):
+    pagar_em(("R1", "05/10/2026", "1.000,00"), ("R1", "20/10/2026", "800,00"), ("R1", "05/11/2026", "10,00"))
+    d = pagar_em(("R1", "05/10/2026", "900,00"))
+    assert por_mes(banco) == {"2026-10": 90_000, "2026-11": 1_000}
+    assert "tinha 2 linhas em outubro de 2026" in d.encolheram[0]["mensagem"]
+
+
+def test_recibo_que_sai_de_um_mes_que_veio_e_perguntado(banco, pagar_em):
+    pagar_em(("R1", "05/10/2026", "1.000,00"), ("R2", "06/10/2026", "50,00"))
+    d = pagar_em(("R2", "06/10/2026", "50,00"), ("R1", "05/11/2026", "1.000,00"))
+    assert [(f.periodo, f.abertas) for f in d.faltas] == [("2026-10", 1)]
+
+
+def test_banco_da_v17_recupera_as_parcelas_que_tinham_sumido(banco, pagar_em):
+    """Até a v1.7 a visão olhava só a chave. Na primeira carga as linhas voltam, e quem opera é avisado."""
+    pagar_em(("R1", "05/10/2026", "1.000,00"))
+    pagar_em(("R1", "05/11/2026", "800,00"))
+    antiga = banco.consultar("SELECT definicao FROM visao")[0]["definicao"]
+    mes = "COALESCE(substr({}.\"pago_em\", 1, 7), '')"
+    for trecho in (
+        f", {mes.format('x')} AS _mes",
+        f", {mes.format('x')}",
+        f" AND u._mes = {mes.format('d')}",
+    ):
+        assert trecho in antiga
+        antiga = antiga.replace(trecho, "")
+    banco.executar('DROP VIEW "atual_comissoes"')
+    banco.executar(f'CREATE VIEW "atual_comissoes" AS {antiga}')
+    banco.executar("UPDATE visao SET definicao = ?", (antiga,))
+    banco.executar("DELETE FROM base_total")
+    fechar(banco, COMISSOES, "2026-11")
+    d = pagar_em(("R9", "05/12/2026", "1,00"))
+    assert por_mes(banco) == {"2026-10": 100_000, "2026-11": 80_000, "2026-12": 100}
+    assert "1 linhas de envios antigos voltaram ao total" in d.internos[0]["mensagem"]
+    assert "voltaram ao total" not in devolutiva.mensagem(d)
+
+
+def test_chave_repetida_em_contrato_sem_periodo(banco, pagar_em):
+    """Sem mês para separar, o envio novo troca todas as linhas do recibo."""
+    sem = COMISSOES.model_copy(update={"periodo": None, "cortina": None})
+    pagar_em(("R1", "05/10/2026", "1.000,00"), ("R1", "05/11/2026", "800,00"), contrato=sem)
+    d = pagar_em(("R1", "05/10/2026", "1.000,00"), contrato=sem)
+    assert "recibo R1: tinha 2 linhas no lote 1 (R$ 1.800,00)" in d.encolheram[0]["mensagem"]
+    assert comissao(banco) == 100_000

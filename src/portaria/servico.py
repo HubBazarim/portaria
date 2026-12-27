@@ -67,7 +67,7 @@ def recebidos(banco: Banco, limite: int = 20) -> list[dict]:
         for sql, valores in (
             (
                 "SELECT lote_id, COUNT(*) AS n FROM ausencia WHERE lote_id >= ? AND retirada = 0 "
-                "AND voltou_em IS NULL GROUP BY lote_id",
+                "AND voltou_em IS NULL AND decidido_em IS NULL GROUP BY lote_id",
                 desde,
             ),
             (
@@ -115,3 +115,12 @@ def anterior(banco: Banco, d: devolutiva.Devolutiva, pasta: Path) -> dict | None
         (d.contrato, d.lote_id),
     )
     return achado[0] if achado and _compara(d.contrato, pasta) else None
+
+
+def posterior(banco: Banco, d: devolutiva.Devolutiva) -> dict | None:
+    """O envio mais novo do mesmo contrato, se este já não for ele."""
+    achado = banco.consultar(
+        "SELECT id, arquivo FROM lote WHERE contrato = ? AND id > ? AND status <> 'REJEITADO' ORDER BY id DESC LIMIT 1",
+        (d.contrato, d.lote_id),
+    )
+    return achado[0] if achado else None

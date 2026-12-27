@@ -5,9 +5,17 @@ from datetime import datetime
 from portaria.cartorio.registro import Vigia, expressao_mes
 from portaria.chaves.unificacao import publicar
 from portaria.core.banco import Banco
-from portaria.core.carga import coluna_fisica, rotulo_chave, tabela, visao
+from portaria.core.carga import (
+    coluna_fisica,
+    conferir_contrato,
+    mes_na_tabela,
+    por_mes,
+    rotulo_chave,
+    tabela,
+    visao,
+)
 from portaria.core.contrato import Contrato
-from portaria.core.devolutiva import MENOS_LINHAS, milhar, reais
+from portaria.core.devolutiva import MENOS_LINHAS, mes_por_extenso, milhar, reais
 from portaria.core.validacao import Resultado
 
 
@@ -20,7 +28,7 @@ def anotar(banco: Banco, contrato: Contrato, lote_id: int, resultado: Resultado)
     if not contrato.chave:
         return
     _marcar_que_voltaram(banco, contrato)
-    if contrato.politica.chave_repetida == "avisar":
+    if contrato.politica.chave_repetida == "avisar" or _ja_teve_repetida(banco, contrato):
         _avisar_menos_linhas(banco, contrato, lote_id, resultado)
     if contrato.politica.linha_ausente == "ignorar":
         return
@@ -35,22 +43,47 @@ def anotar(banco: Banco, contrato: Contrato, lote_id: int, resultado: Resultado)
         f'(SELECT DISTINCT {expressao_mes(banco, contrato, dados)} FROM "{dados}" WHERE _lote_id = ?)',
         (lote_id, lote_id),
     )
+    # Quem já respondeu "não foi cancelada" não é perguntado de novo a cada envio.
+    mantidas = {
+        (x["lote_origem"], x["linha"]): x["decidido_em"]
+        for x in banco.consultar(
+            "SELECT a.lote_origem, a.linha, MAX(a.decidido_em) AS decidido_em FROM ausencia a "
+            "JOIN lote l ON l.id = a.lote_id WHERE l.contrato = ? AND a.retirada = 0 AND a.decidido_em IS NOT NULL "
+            "GROUP BY a.lote_origem, a.linha",
+            (contrato.contrato,),
+        )
+    }
     faltam = []
     for x in linhas:
         partes = tuple(str(x[f"k{i}"]) for i in range(len(contrato.chave)))
         if partes not in resultado.chaves_retidas:  # a linha veio, só está em quarentena
             rotulo = rotulo_chave(contrato, partes)
-            faltam.append((lote_id, x["_lote_id"], x["_linha"], x["periodo"], rotulo, x["valor"]))
+            origem = (x["_lote_id"], x["_linha"])
+            faltam.append((lote_id, *origem, x["periodo"], rotulo, x["valor"], mantidas.get(origem)))
     banco.varios(
-        "INSERT INTO ausencia (lote_id, lote_origem, linha, periodo, chave, valor, retirada) "
-        "VALUES (?, ?, ?, ?, ?, ?, 0)",
+        "INSERT INTO ausencia (lote_id, lote_origem, linha, periodo, chave, valor, decidido_em, retirada) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, 0)",
         faltam,
     )
 
 
 def _iguais(contrato: Contrato, a: str, b: str) -> str:
-    nomes = [coluna_fisica(contrato, c) for c in contrato.chave]
-    return " AND ".join(f'{a}."{n}" = {b}."{n}"' for n in nomes)
+    """As duas linhas são da mesma chave e, nas parcelas, também do mesmo mês: uma toma o lugar da outra."""
+    partes = [f'{a}."{n}" = {b}."{n}"' for n in (coluna_fisica(contrato, c) for c in contrato.chave)]
+    if por_mes(contrato):
+        partes.append(f"{mes_na_tabela(contrato, a)} = {mes_na_tabela(contrato, b)}")
+    return " AND ".join(partes)
+
+
+def _ja_teve_repetida(banco: Banco, contrato: Contrato) -> bool:
+    """O contrato já aceitou chave repetida, e a primeira carga com a regra nova ainda pode encolher uma chave."""
+    return bool(
+        banco.consultar(
+            "SELECT 1 AS x FROM aviso a JOIN lote l ON l.id = a.lote_id WHERE l.contrato = ? "
+            "AND a.regra = 'chave_repetida' LIMIT 1",
+            (contrato.contrato,),
+        )
+    )
 
 
 def _marcar_que_voltaram(banco: Banco, contrato: Contrato) -> None:
@@ -66,42 +99,52 @@ def _marcar_que_voltaram(banco: Banco, contrato: Contrato) -> None:
 
 
 def _avisar_menos_linhas(banco: Banco, contrato: Contrato, lote_id: int, resultado: Resultado) -> None:
-    """Com chave repetida, o envio novo troca todas as linhas da chave. Se vier uma a menos, ela sai do total."""
+    """Com chave repetida, o envio novo troca as linhas da chave naquele mês. Se vier uma a menos, ela sai do total."""
     dados = tabela(contrato.contrato)
     nomes = [f'"{coluna_fisica(contrato, c)}"' for c in contrato.chave]
-    chave, daqui = ", ".join(nomes), ", ".join(f"d.{n}" for n in nomes)
+    mes = mes_na_tabela(contrato, "d") if por_mes(contrato) else "''"
     valor = (
         f'd."{coluna_fisica(contrato, contrato.conciliacao.valor)}"'
         if contrato.conciliacao
         else "CAST(NULL AS BIGINT)"
     )
-    contar = f'SELECT {daqui}, d._lote_id, COUNT(*) AS n, SUM({valor}) AS soma FROM "{dados}" d'
+    # Sem período não há mês para agrupar: o PostgreSQL recusa uma constante no GROUP BY.
+    grupo = ", ".join([f"d.{n}" for n in nomes] + ([mes] if por_mes(contrato) else []))
+    contar = (
+        f"SELECT {', '.join(f'd.{n}' for n in nomes)}, {mes} AS mes, d._lote_id, COUNT(*) AS n, SUM({valor}) AS soma "
+        f'FROM "{dados}" d'
+    )
     fora = (
         "NOT EXISTS (SELECT 1 FROM ausencia a WHERE a.lote_origem = d._lote_id AND a.linha = d._linha "
         "AND a.retirada = 1)"
     )
+    # O lote que valia antes deste, para cada chave (e mês).
+    valia = f'd._lote_id = (SELECT MAX(o._lote_id) FROM "{dados}" o WHERE o._lote_id < ? AND {_iguais(contrato, "o", "d")})'
     linhas = banco.consultar(
-        f"SELECT antes.*, novo.n AS veio, novo.soma AS soma_nova FROM ({contar} JOIN (SELECT {chave}, "
-        f'MAX(_lote_id) AS ultimo FROM "{dados}" WHERE _lote_id < ? GROUP BY {chave}) u '
-        f"ON {_iguais(contrato, 'u', 'd')} AND d._lote_id = u.ultimo WHERE {fora} GROUP BY {daqui}, d._lote_id) antes "
-        f"JOIN ({contar} WHERE d._lote_id = ? GROUP BY {daqui}, d._lote_id) novo "
-        f"ON {_iguais(contrato, 'novo', 'antes')} WHERE antes.n > novo.n ORDER BY {', '.join(f'antes.{n}' for n in nomes)}",
-        (lote_id, lote_id),
+        f"WITH novo AS ({contar} WHERE d._lote_id = ? GROUP BY {grupo}, d._lote_id), "
+        f"antes AS ({contar} WHERE d._lote_id < ? AND {valia} AND {fora} GROUP BY {grupo}, d._lote_id) "
+        "SELECT antes.*, novo.n AS veio, novo.soma AS soma_nova FROM antes JOIN novo ON antes.mes = novo.mes AND "
+        f"{' AND '.join(f'antes.{n} = novo.{n}' for n in nomes)} WHERE antes.n > novo.n "
+        f"ORDER BY {', '.join(f'antes.{n}' for n in nomes)}, antes.mes",
+        (lote_id, lote_id, lote_id),
     )
     avisos = []
     for x in linhas:
         partes = tuple(str(x[coluna_fisica(contrato, c)]) for c in contrato.chave)
-        if x["veio"] + resultado.chaves_retidas[partes] >= x["n"]:  # a linha veio, só está em quarentena
-            continue
         rotulo = rotulo_chave(contrato, partes)
         antes, agora = (
             f" ({reais(int(soma))})" if soma is not None else "" for soma in (x["soma"], x["soma_nova"])
         )
-        mensagem = (
-            f"{rotulo} tinha {milhar(x['n'])} linhas no lote {x['_lote_id']}{antes} e agora veio com "
-            f"{milhar(x['veio'])}{agora}. No total vale só o que veio agora."
+        quando = f" em {mes_por_extenso(x['mes'])}" if x["mes"] else ""
+        inicio = (
+            f"{' + '.join(contrato.chave)} {rotulo}: tinha {milhar(x['n'])} linhas{quando} "
+            f"no lote {x['_lote_id']}{antes} e agora veio com "
         )
-        avisos.append((lote_id, " + ".join(contrato.chave), MENOS_LINHAS, rotulo, mensagem))
+        if x["veio"] + resultado.chaves_retidas[partes] >= x["n"]:
+            fim = f"{milhar(x['veio'])}{agora}; o resto ficou em quarentena e está fora do total até ser corrigido."
+        else:
+            fim = f"{milhar(x['veio'])}{agora}. A diferença já saiu do total."
+        avisos.append((lote_id, " + ".join(contrato.chave), MENOS_LINHAS, rotulo, inicio + fim))
     banco.varios(
         "INSERT INTO aviso (lote_id, linha, coluna, regra, valor, mensagem) VALUES (?, NULL, ?, ?, ?, ?)",
         avisos,
@@ -111,9 +154,13 @@ def _avisar_menos_linhas(banco: Banco, contrato: Contrato, lote_id: int, resulta
 def decidir(
     banco: Banco, contrato: Contrato, lote_id: int, *, retirar: bool, periodo: str | None = None
 ) -> int:
-    """Tira do total, ou devolve, o que faltou no lote. As linhas continuam guardadas. Devolve quantas mudaram."""
+    """Tira do total o que faltou no lote, ou mantém nele. As linhas continuam guardadas. Diz quantas mudaram.
+
+    Manter serve para as duas situações: a linha que ninguém tinha decidido e a que tinha sido retirada.
+    """
     filtro, valores = (" AND periodo = ?", (lote_id, periodo)) if periodo is not None else ("", (lote_id,))
     with banco.transacao(contrato.contrato):
+        conferir_contrato(banco, contrato)
         faltas = banco.consultar(f"SELECT voltou_em FROM ausencia WHERE lote_id = ?{filtro}", valores)
         onde = f" em {periodo}" if periodo else ""
         if not faltas:
@@ -126,16 +173,16 @@ def decidir(
         vigia.antes(banco)
         # A decisão é sobre a linha: vale para todo lote em que a mesma linha faltou, e conta uma vez só.
         mudar = (
-            "retirada <> ? AND voltou_em IS NULL AND (lote_origem, linha) IN "
+            f"{'retirada = 0' if retirar else '(retirada = 1 OR decidido_em IS NULL)'} AND voltou_em IS NULL AND (lote_origem, linha) IN "
             f"(SELECT lote_origem, linha FROM ausencia WHERE lote_id = ?{filtro})"
         )
         mudou = banco.consultar(
             f"SELECT COUNT(*) AS n FROM (SELECT DISTINCT lote_origem, linha FROM ausencia WHERE {mudar}) x",
-            (int(retirar), *valores),
+            valores,
         )[0]["n"]
         banco.executar(
             f"UPDATE ausencia SET retirada = ?, decidido_em = ? WHERE {mudar}",
-            (int(retirar), datetime.now().astimezone().isoformat(timespec="seconds"), int(retirar), *valores),
+            (int(retirar), datetime.now().astimezone().isoformat(timespec="seconds"), *valores),
         )
         vigia.conferir(banco, lote_id)
         publicar(banco, contrato)  # cliente retirado deixa de ser o principal do grupo dele

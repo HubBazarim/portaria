@@ -51,7 +51,7 @@ CREATE TABLE IF NOT EXISTS fechamento_valor (
 CREATE TABLE IF NOT EXISTS alerta (
   lote_id BIGINT NOT NULL REFERENCES lote (id),
   periodo TEXT NOT NULL, grupo TEXT NOT NULL, metrica TEXT NOT NULL,
-  fechado BIGINT NOT NULL, antes BIGINT NOT NULL, depois BIGINT NOT NULL,
+  fechado BIGINT NOT NULL, antes BIGINT NOT NULL, depois BIGINT NOT NULL, fechamento_id BIGINT,
   PRIMARY KEY (lote_id, periodo, grupo, metrica)
 );
 CREATE TABLE IF NOT EXISTS ausencia (
@@ -82,6 +82,28 @@ CREATE TABLE IF NOT EXISTS chave_final (
   PRIMARY KEY (contrato, chave_origem)
 );
 CREATE TABLE IF NOT EXISTS visao (nome TEXT PRIMARY KEY, definicao TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS base_total (contrato TEXT PRIMARY KEY, base TEXT NOT NULL);
+"""
+
+
+# Tudo o que se perde ao apagar uma visão no PostgreSQL, já em forma de comando: permissões da visão e de cada
+# coluna, com o direito de repassar, e os comentários.
+_REPOR = """
+WITH v AS (SELECT oid, relname, relacl, relowner FROM pg_class WHERE oid = to_regclass(quote_ident(?))),
+acessos AS (
+  SELECT NULL::text AS coluna, a.* FROM v, aclexplode(v.relacl) a
+  UNION ALL
+  SELECT t.attname::text, a.* FROM v JOIN pg_attribute t ON t.attrelid = v.oid, aclexplode(t.attacl) a
+)
+SELECT coluna, format('GRANT %%s%%s ON %%I TO %%s%%s', a.privilege_type, COALESCE('(' || quote_ident(coluna) || ')', ''),
+  v.relname, CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(a.grantee)) END,
+  CASE WHEN a.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END) AS comando
+FROM v, acessos a WHERE a.grantee <> v.relowner
+UNION ALL
+SELECT t.attname::text, CASE WHEN t.attname IS NULL THEN format('COMMENT ON VIEW %%I IS %%L', v.relname, d.description)
+  ELSE format('COMMENT ON COLUMN %%I.%%I IS %%L', v.relname, t.attname, d.description) END
+FROM v JOIN pg_description d ON d.objoid = v.oid AND d.classoid = 'pg_class'::regclass
+LEFT JOIN pg_attribute t ON t.attrelid = v.oid AND t.attnum = d.objsubid AND d.objsubid > 0
 """
 
 
@@ -127,6 +149,7 @@ class Banco:
             self.executar("DROP INDEX IF EXISTS lote_sem_repetir")
         for nome, coluna in (
             ("ausencia", "voltou_em BIGINT"),
+            ("alerta", "fechamento_id BIGINT"),
             ("de_para", "separa INTEGER NOT NULL DEFAULT 1"),
         ):
             if (existentes := self.colunas(nome)) and coluna.split()[0] not in existentes:
@@ -260,11 +283,7 @@ class Banco:
             self.executar(f'CREATE OR REPLACE VIEW "{nome}" AS {consulta}')
         except errors.InvalidTableDefinition:  # o contrato tirou uma coluna ou mudou o tipo dela
             self.executar("ROLLBACK TO SAVEPOINT visao")
-            acessos = self.consultar(
-                "SELECT DISTINCT grantee, privilege_type FROM information_schema.role_table_grants "
-                "WHERE table_schema = current_schema() AND table_name = ? AND grantee <> current_user",
-                (nome,),
-            )
+            repor = self.consultar(_REPOR, (nome,))
             try:
                 self.executar(f'DROP VIEW "{nome}"')
             except errors.DependentObjectsStillExist:
@@ -273,11 +292,11 @@ class Banco:
                     "Apague essa outra visão, carregue de novo e recrie."
                 ) from None
             self.executar(f'CREATE VIEW "{nome}" AS {consulta}')
-            for x in acessos:
-                quem = (
-                    "PUBLIC" if x["grantee"] == "PUBLIC" else '"{}"'.format(x["grantee"].replace('"', '""'))
-                )
-                self.executar(f'GRANT {x["privilege_type"]} ON "{nome}" TO {quem}')
+            restaram = self.colunas(nome)
+            for x in repor:
+                if x["coluna"] is None or x["coluna"] in restaram:
+                    with self._traduzir():  # sem parâmetros: um % no comentário é só um %
+                        self._con.execute(x["comando"])
 
     @contextmanager
     def transacao(self, fila: str = "") -> Iterator[None]:

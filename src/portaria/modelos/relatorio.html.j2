@@ -3,7 +3,7 @@
 {% block titulo %}{{ d.titulo }}: {{ d.arquivo }}{% endblock %}
 {% block corpo %}
 {% set previa = d.lote_id is none %}
-{% set abertas = d.faltas | rejectattr("decidida") | list %}
+{% set abertas = d.abertas %}
 {% if d.reenvio %}
 <h1>Este arquivo já tinha entrado</h1>
 {% else %}
@@ -26,24 +26,28 @@
 </p>
 {{ cancela(d.aceitas, d.quarentena, d.status, grande=True) }}
 {% if web is defined %}
-{% if d.status != "ACEITO" or d.alertas or abertas or d.encolheram or d.avisos %}
+{% if d.status != "ACEITO" or d.alertas or abertas or d.encolheram or d.avisos or d.internos %}
 <section class="fazer folha"><h2>O que fazer agora</h2><ol>
-{% if d.status == "REJEITADO" %}<li><p>Peça a {{ d.remetente }} a correção do arquivo. Nada entrou no banco.</p><p class="ir"><a href="#motivos">Ver o motivo</a>{% if not previa %}<a href="#mensagem">Copiar a mensagem pronta</a>{% endif %}</p></li>
-{% elif d.erros %}<li><p>Peça a {{ d.remetente }} a correção de {{ d.quarentena | milhar }} {{ "linha" if d.quarentena == 1 else "linhas" }}. {% if previa %}As outras {{ d.aceitas | milhar }} podem entrar.{% else %}As outras {{ d.aceitas | milhar }} já estão no banco.{% endif %}</p><p class="ir"><a href="#corrigir">Ver o que corrigir</a>{% if not previa %}<a href="#mensagem">Copiar a mensagem pronta</a><a href="/lotes/{{ d.lote_id }}/quarentena.csv">Baixar a lista em CSV</a>{% endif %}</p></li>
+{% if d.status == "REJEITADO" %}<li><p>Peça a {{ d.remetente }} a correção do arquivo. Nada foi gravado.</p><p class="ir"><a href="#motivos">Ver o motivo</a>{% if not previa %}<a href="#mensagem">Copiar a mensagem pronta</a>{% endif %}</p></li>
+{% elif d.erros %}<li><p>Peça a {{ d.remetente }} a correção de {{ d.quarentena | milhar }} {{ "linha" if d.quarentena == 1 else "linhas" }}. {% if previa %}As outras {{ d.aceitas | milhar }} podem entrar.{% else %}As outras {{ d.aceitas | milhar }} já foram gravadas.{% endif %}</p><p class="ir"><a href="#corrigir">Ver o que corrigir</a>{% if not previa %}<a href="#mensagem">Copiar a mensagem pronta</a><a href="/lotes/{{ d.lote_id }}/quarentena.csv">Baixar a lista em CSV</a>{% endif %}</p></li>
 {% endif %}
-{% if d.alertas %}<li><p>Confirme se a mudança em {% for p in d.fechados %}{{ p | mes }}{{ ", " if not loop.last }}{% endfor %} foi intencional. O período já estava fechado.</p><p class="ir"><a href="#fechado">Ver o que mudou</a></p></li>{% endif %}
+{% if d.alertas %}<li><p>Confirme com {{ d.remetente }} a mudança em {% for p in d.fechados %}{{ p | mes }}{{ ", " if not loop.last }}{% endfor %}. O mês já estava fechado, e o número novo já está valendo.</p><p class="ir"><a href="#fechado">Ver o que mudou</a></p></li>{% endif %}
 {% if abertas %}{% set n = abertas | sum(attribute="abertas") %}<li><p>Decida sobre {{ n | milhar }} {{ "linha que veio" if n == 1 else "linhas que vieram" }} antes e não {{ "está" if n == 1 else "estão" }} neste arquivo.</p><p class="ir"><a href="#faltas">Ver e decidir</a></p></li>{% endif %}
 
 {% if d.encolheram %}{% set n = d.encolheram | length %}<li><p>Confirme {{ n | milhar }} {{ "item que veio" if n == 1 else "itens que vieram" }} com menos linhas que antes. As que não vieram já saíram do total.</p><p class="ir"><a href="#encolheram">Ver quais</a></p></li>{% endif %}
 {% if d.avisos and d.status != "REJEITADO" %}<li><p>Confira {{ d.avisos | length | milhar }} {{ "ponto que não impede" if d.avisos | length == 1 else "pontos que não impedem" }} a entrada.</p><p class="ir"><a href="#avisos">Ver os avisos</a></p></li>{% endif %}
+{% for o in d.internos %}<li><p>{{ o.mensagem }}</p></li>{% endfor %}
 </ol></section>
 {% elif not d.reenvio %}
-<section class="fazer livre folha"><h2>{{ "Nenhum problema encontrado" if previa else "Nada a fazer" }}</h2><p>{% if previa %}As {{ d.aceitas | milhar }} linhas podem entrar.{% else %}As {{ d.aceitas | milhar }} linhas estão no banco.{% endif %}</p></section>
+<section class="fazer livre folha"><h2>{{ "Nenhum problema encontrado" if previa else "Nada a fazer" }}</h2><p>{{ d.aceitas | quantas("linha", "linhas") }} {% if previa %}{{ "pode" if d.aceitas == 1 else "podem" }} entrar.{% else %}{{ "gravada" if d.aceitas == 1 else "gravadas" }}.{% endif %}</p></section>
 {% endif %}
 {% if previa and d.status != "REJEITADO" and contrato is defined %}
 <h2>Gravar este arquivo</h2>
-<p class="sub">A conferência não guarda o arquivo. Escolha-o de novo para gravar.</p>
+<p class="sub">A conferência não guarda o arquivo: escolha-o de novo. Só ao gravar a Portaria compara com o que já está gravado, e aí pode avisar de mês fechado que mudou ou de linha que faltou.</p>
 {{ gravar(contrato, "Conferir e gravar") }}
+{% endif %}
+{% if posterior is defined and posterior %}
+<p><strong>Há envio mais novo deste contrato:</strong> <a href="/lotes/{{ posterior.id }}">lote {{ posterior.id }}, {{ posterior.arquivo }}</a>. Os números abaixo são os do dia deste envio.</p>
 {% endif %}
 {% if anterior is defined and anterior %}
 <p><a href="/comparar?a={{ anterior.id }}&amp;b={{ d.lote_id }}">Comparar com o envio anterior</a> (lote {{ anterior.id }}, {{ anterior.arquivo }})</p>
@@ -62,6 +66,9 @@
 <p class="sub">Confirme com quem enviou antes de usar estes números.</p>
 {% for periodo, grupos in d.fechados.items() %}
 <h3>{{ periodo | mes | capitalize }}</h3>
+{% set total = grupos | rejectattr("grupo") | list %}
+{% if total and total[0].valor and total[0].valor.depois == total[0].valor.fechado %}<p>O total voltou ao valor do fechamento.</p>{% endif %}
+{% for f in abertas if f.periodo == periodo and f.valor_aberto is not none %}<p>O valor de depois inclui {{ f.valor_aberto | reais }} de linhas que não vieram neste arquivo e ainda esperam decisão. <a href="#faltas">Decidir sobre elas</a></p>{% endfor %}
 <div class="rola folha" tabindex="0" role="region" aria-label="O que mudou em {{ periodo | mes }}"><table class="empilha" role="table">
 <thead role="rowgroup"><tr role="row"><th role="columnheader">Grupo</th><th role="columnheader" class="n">Linhas</th><th role="columnheader" class="n">Valor no fechamento</th><th role="columnheader" class="n">Antes deste arquivo</th><th role="columnheader" class="n">Depois</th><th role="columnheader" class="n">Diferença</th></tr></thead>
 <tbody role="rowgroup">{% for g in grupos %}<tr role="row"{% if not g.grupo %} class="total"{% endif %}><td role="cell" class="toda">{{ g.grupo | replace("=", ": ", 1) or "Total" }}</td><td role="cell" class="n" data-r="Linhas">{% if g.linhas %}de {{ g.linhas.antes | milhar }} para {{ g.linhas.depois | milhar }}{% else %}iguais{% endif %}</td>{% if g.valor %}<td role="cell" class="n" data-r="No fechamento">{{ g.valor.fechado | reais }}</td><td role="cell" class="n" data-r="Antes">{{ g.valor.antes | reais }}</td><td role="cell" class="n" data-r="Depois">{{ g.valor.depois | reais }}</td><td role="cell" class="n" data-r="Diferença">{{ (g.valor.depois - g.valor.antes) | sinal }}</td>{% else %}<td role="cell" class="n" colspan="4">valor igual</td>{% endif %}</tr>
@@ -70,14 +77,16 @@
 {% endif %}
 {% if d.faltas %}
 <h2 id="faltas">Vieram antes e não estão neste arquivo</h2>
-<p class="sub">Faltar não prova cancelamento. Confirme com quem enviou; a retirada pode ser desfeita.{% if d.erros %} Este arquivo tem linhas em quarentena: veja se não são elas.{% endif %}</p>
+<p class="sub">Faltar não prova cancelamento. Confirme com quem enviou antes de escolher; você pode mudar a escolha aqui mesmo.{% if d.erros %} Linha que veio com erro e está em quarentena não aparece aqui: para ela, vale a versão anterior até a correção.{% endif %}</p>
 <ul class="faltas folha">{% for f in d.faltas %}
 <li><h3>{{ (f.periodo | mes | capitalize) or "Todo o arquivo" }}</h3>
 <p>{{ "Faltou" if f.faltaram == 1 else "Faltaram" }} {{ f.faltaram | milhar }} e vieram {{ f.vieram | milhar }}.{% if f.valor is not none %} {{ "A que faltou vale" if f.faltaram == 1 else "As que faltaram somam" }} <strong>{{ f.valor | reais }}</strong>.{% endif %} {{ f.situacao }}</p>
+{% if f.abertas and f.valor_aberto is not none %}<p>Se tirar do total, ele diminui {{ f.valor_aberto | reais }}.</p>{% endif %}
 {% if f.parcial and f.abertas %}<p class="ponto"><strong>Faltou mais do que veio: o arquivo parece incompleto.</strong></p>{% endif %}
-<details><summary>Ver as linhas</summary><ul>{% for x in f.linhas[:200] %}<li>{{ x.chave }}{% if x.valor is not none %}, {{ x.valor | reais }}{% endif %}{% if x.voltou_em %} (voltou no lote {{ x.voltou_em }}){% elif x.retirada and f.abertas %} (retirada){% endif %}</li>{% endfor %}</ul>{% if f.faltaram > 200 %}<p class="sub">Mostrando 200 de {{ f.faltaram | milhar }}.</p>{% endif %}</details>
+<details><summary>Ver as linhas</summary><ul>{% for x in f.linhas[:200] %}<li>{{ x.chave }}{% if x.valor is not none %}, {{ x.valor | reais }}{% endif %}{% if x.voltou_em %} (voltou no lote {{ x.voltou_em }}){% elif x.retirada %} (retirada){% elif x.decidido_em %} (mantida){% endif %}</li>{% endfor %}</ul>{% if f.faltaram > 200 %}<p class="sub">Mostrando 200 de {{ f.faltaram | milhar }}.</p>{% endif %}</details>
 {% if web is defined and f.voltaram < f.faltaram %}<form method="post" action="/lotes/{{ d.lote_id }}/ausentes"><input type="hidden" name="periodo" value="{{ f.periodo }}">
-{% if f.decidida %}<button name="acao" value="devolver">Devolver ao total</button>{% else %}<button name="acao" value="retirar">Foram canceladas: retirar do total</button>{% endif %}</form>{% endif %}</li>
+<div class="botoes">{% if f.abertas or f.mantidas %}<button name="acao" value="retirar">Foram canceladas: tirar do total</button>{% endif %}
+{% if f.abertas or f.retiradas %}<button name="acao" value="devolver">{{ "Não foram canceladas: manter no total" if f.abertas else "Devolver ao total" }}</button>{% endif %}</div></form>{% endif %}</li>
 {% endfor %}</ul>
 {% endif %}
 {% if d.encolheram %}

@@ -4,7 +4,7 @@ import re
 from datetime import datetime
 
 from portaria.core.banco import Banco
-from portaria.core.carga import coluna_fisica, tabela, visao
+from portaria.core.carga import coluna_fisica, conferir_contrato, tabela, visao
 from portaria.core.contrato import Contrato
 
 Numeros = dict[tuple[str, str], int]  # (grupo, métrica) -> valor
@@ -41,16 +41,23 @@ class Vigia:
                     continue
                 onde = (lote_id, periodo, *c)
                 filtro = "WHERE lote_id = ? AND periodo = ? AND grupo = ? AND metrica = ?"
-                anterior = banco.consultar(f"SELECT antes, depois FROM alerta {filtro}", onde)
+                # Alerta de um fechamento que já foi refeito é página virada: a conta recomeça do fechamento novo.
+                sem_numero = (
+                    0 if _refeito(banco, fechamento_id) else fechamento_id
+                )  # alerta gravado até a v1.7
+                anterior = banco.consultar(
+                    f"SELECT antes, depois FROM alerta {filtro} AND COALESCE(fechamento_id, ?) = ?",
+                    (*onde, sem_numero, fechamento_id),
+                )
                 inicio, final = antes.get(c, 0), depois.get(c, 0)
                 if anterior:
                     inicio, final = anterior[0]["antes"], anterior[0]["depois"] + final - inicio
                 banco.executar(f"DELETE FROM alerta {filtro}", onde)
                 if inicio != final:
                     banco.executar(
-                        "INSERT INTO alerta (lote_id, periodo, grupo, metrica, fechado, antes, depois) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        (*onde, fechado.get(c, 0), inicio, final),
+                        "INSERT INTO alerta (lote_id, periodo, grupo, metrica, fechado, antes, depois, fechamento_id) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (*onde, fechado.get(c, 0), inicio, final, fechamento_id),
                     )
 
 
@@ -61,6 +68,7 @@ def fechar(banco: Banco, contrato: Contrato, periodo: str, *, refazer: bool = Fa
     if not re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", periodo):
         raise ErroCartorio(f"Período '{periodo}' inválido. Use AAAA-MM, como 2027-01.")
     with banco.transacao(contrato.contrato):
+        conferir_contrato(banco, contrato)
         existe = banco.colunas(visao(contrato.contrato))
         numeros = _estado(banco, contrato, periodo) if existe else {}
         if not numeros:
@@ -87,6 +95,17 @@ def _fechados(banco: Banco, contrato: Contrato) -> dict[str, int]:
         (contrato.contrato,),
     )
     return {x["periodo"]: x["id"] for x in linhas}
+
+
+def _refeito(banco: Banco, fechamento_id: int) -> bool:
+    """O mês já teve outro fechamento antes deste."""
+    return bool(
+        banco.consultar(
+            "SELECT 1 AS x FROM fechamento a JOIN fechamento b ON a.contrato = b.contrato AND a.periodo = b.periodo "
+            "AND a.id < b.id WHERE b.id = ?",
+            (fechamento_id,),
+        )
+    )
 
 
 def _do_fechamento(banco: Banco, fechamento_id: int) -> Numeros:

@@ -196,3 +196,148 @@ def test_banco_da_v16_ganha_as_colunas_novas(destino, vendas):
         enviar(novo, linha("1"), linha("2", "20,00"), linha("3"))
         assert total(novo) == (3, 4000)
         assert novo.consultar("SELECT voltou_em FROM ausencia")[0]["voltou_em"] == 3
+
+
+# --- a regra em uso fica guardada, e a comparação é linha por linha ---
+
+DUAS = (
+    "  vendedor:   {",
+    "  liquido: { tipo: dinheiro_br }\n  emissao: { tipo: data, formato: DD/MM/AAAA }\n  vendedor:   {",
+)
+CAB_DUAS = "pedido_id;item;cnpj;data_venda;valor;liquido;emissao;vendedor\n"
+
+
+def dupla(pedido, valor="10,00", liquido="9,00", emissao="06/11/2026"):
+    return f"{pedido};1;{CNPJ};05/11/2026;{valor};{liquido};{emissao};Ana\n"
+
+
+@pytest.mark.parametrize("com_base", [True, False], ids=["v18", "banco ate a v17"])
+@pytest.mark.parametrize(
+    ("troca", "motivo"),
+    [
+        (("valor: valor", "valor: liquido"), "valor"),
+        (("coluna: data_venda", "coluna: emissao"), "período"),
+        (("periodo: { coluna: data_venda }\n", ""), "período"),
+        (
+            (VENDAS[VENDAS.index("conciliacao:") : VENDAS.index("\n", VENDAS.index("conciliacao:")) + 1], ""),
+            "valor",
+        ),
+    ],
+    ids=["outro valor", "outro periodo", "sem periodo", "sem valor"],
+)
+def test_coluna_ja_preenchida_tambem_muda_o_total(banco, enviar, troca, motivo, com_base):
+    """As duas colunas cheias: antes da v1.8 só a coluna vazia era percebida."""
+    enviar(CAB_DUAS + dupla("1", emissao="06/12/2026") + dupla("2"), variante(DUAS, SEM_CORTINA))
+    if not com_base:
+        banco.executar("DELETE FROM base_total")
+    with pytest.raises(ContratoMudou, match=f"coluna de {motivo}"):
+        enviar(CAB_DUAS + dupla("3"), variante(DUAS, troca, SEM_CORTINA))
+    assert total(banco) == (2, 2000)
+
+
+def test_troca_que_nao_muda_nenhuma_linha_valendo_e_aceita(banco, enviar):
+    """Tudo foi reenviado com a coluna nova, com o mesmo valor e no mesmo mês: o lote antigo já não conta."""
+    enviar(CABECALHO + linha("1") + linha("2"))
+    enviar(CAB_DUAS + dupla("1", liquido="10,00") + dupla("2", liquido="10,00"), variante(DUAS))
+    novo = variante(DUAS, ("valor: valor", "valor: liquido"), ("coluna: data_venda", "coluna: emissao"))
+    enviar(CAB_DUAS + dupla("3"), novo)
+    assert total(banco) == (3, 3000)
+
+
+def test_valor_trocado_antes_da_v17_continua_funcionando(banco, enviar):
+    """O contrato que funcionava ontem é a regra em uso, mesmo que os lotes mais velhos sejam de outra."""
+    enviar(CABECALHO + linha("1"))
+    enviar(CAB_DUAS + dupla("2"), variante(DUAS))
+    lote = banco.consultar("SELECT MAX(id) AS id FROM lote")[0]["id"]
+    banco.executar(
+        "UPDATE registro_lote SET valor = 900 WHERE lote_id = ? AND metrica = 'soma_centavos' AND grupo = ''",
+        (lote,),
+    )
+    banco.executar("DELETE FROM base_total")
+    trocado = variante(DUAS, ("valor: valor", "valor: liquido"))
+    enviar(CAB_DUAS + dupla("3"), trocado)
+    with pytest.raises(ContratoMudou):
+        enviar(CAB_DUAS + dupla("4"), variante(DUAS))
+
+
+@pytest.mark.parametrize("com_base", [True, False], ids=["v18", "banco ate a v17"])
+def test_texto_que_vira_data_e_recusado(banco, enviar, com_base):
+    """No PostgreSQL, 05/10/2026 virava 10 de maio."""
+    texto = variante(
+        ('data_venda: { tipo: data, formato: "DD/MM/AAAA",', "data_venda: { tipo: texto,"),
+        ("periodo: { coluna: data_venda }\n", ""),
+        SEM_CORTINA,
+    )
+    enviar(CABECALHO + linha("1"), texto)
+    if not com_base:
+        banco.executar("DELETE FROM base_total")
+    with pytest.raises(ContratoMudou, match="'data_venda' era do tipo texto e agora é data"):
+        enviar(CABECALHO + linha("2"))
+
+
+def test_tipo_da_chave_que_vira_texto_e_recusado(banco, enviar):
+    enviar(CABECALHO + linha("1"))
+    with pytest.raises(ContratoMudou, match="'cnpj' era do tipo cnpj e agora é texto"):
+        enviar(
+            CABECALHO + linha("2"),
+            variante(("cnpj:       { tipo: cnpj,", "cnpj: { tipo: texto,"), SEM_CORTINA),
+        )
+
+
+def test_chave_trocada_ate_a_v16_avisa_e_pode_voltar(banco, enviar):
+    enviar(CABECALHO + linha("1") + linha("2"))
+    contrato, arquivo, _ = MUDANCAS["coluna nova na chave"]
+    dados = "dados_vendas_mensais"
+    banco.executar(f'ALTER TABLE "{dados}" ADD COLUMN loja TEXT')
+    por = '"pedido_id", "item", "loja"'
+    antiga = (
+        f'SELECT d.* FROM "{dados}" d JOIN (SELECT {por}, MAX(_lote_id) AS ultimo FROM "{dados}" GROUP BY {por}) u '
+        'ON u."pedido_id" = d."pedido_id" AND u."item" = d."item" AND u."loja" = d."loja" AND d._lote_id = u.ultimo'
+    )
+    banco.executar('DROP VIEW "atual_vendas_mensais"')
+    banco.executar(f'CREATE VIEW "atual_vendas_mensais" AS {antiga}')
+    banco.executar("UPDATE visao SET definicao = ?", (antiga,))
+    banco.executar("DELETE FROM base_total")
+    d = enviar(arquivo, contrato).devolutiva
+    assert "2 linhas antigas estão fora do total" in d.internos[0]["mensagem"]
+    assert total(banco) == (1, 1000)
+    d = enviar(CABECALHO + linha("3")).devolutiva  # volta à chave original
+    assert "2 linhas de envios antigos voltaram" in d.internos[0]["mensagem"]
+    assert total(banco) == (4, 4000)
+
+
+def test_fechar_e_decidir_tambem_conferem_o_contrato(banco, enviar):
+    from portaria.cartorio.ausencias import decidir
+    from portaria.cartorio.registro import fechar
+
+    enviar(CAB_DUAS + dupla("1") + dupla("2"), variante(DUAS))
+    enviar(CAB_DUAS + dupla("1", "11,00"), variante(DUAS))
+    trocado = variante(DUAS, ("valor: valor", "valor: liquido"))
+    with pytest.raises(ContratoMudou):
+        fechar(banco, trocado, "2026-11")
+    with pytest.raises(ContratoMudou):
+        decidir(banco, trocado, 2, retirar=True)
+
+
+def test_visao_recriada_devolve_acesso_por_coluna_repasse_e_comentario(pg, enviar):
+    enviar(CABECALHO + linha("1"), variante(LOJA))
+    v = "atual_vendas_mensais"
+    pg.executar(f"GRANT SELECT ON {v} TO pg_monitor WITH GRANT OPTION")
+    pg.executar(f"GRANT SELECT (valor, loja) ON {v} TO pg_read_all_stats")
+    pg._con.execute(f"COMMENT ON VIEW {v} IS 'total ''certo'' 100%'")
+    pg._con.execute(f"COMMENT ON COLUMN {v}.valor IS 'em reais?'")
+    enviar(CABECALHO + linha("2"))
+    x = pg.consultar(
+        f"SELECT has_table_privilege('pg_monitor', '{v}', 'SELECT WITH GRANT OPTION') AS repassa, "
+        f"has_column_privilege('pg_read_all_stats', '{v}', 'valor', 'SELECT') AS coluna, "
+        f"has_table_privilege('pg_read_all_stats', '{v}', 'SELECT') AS tudo, obj_description('{v}'::regclass) AS nota, "
+        f"col_description('{v}'::regclass, (SELECT attnum FROM pg_attribute WHERE attrelid = '{v}'::regclass "
+        "AND attname = 'valor')) AS nota_coluna"
+    )[0]
+    assert x == {
+        "repassa": True,
+        "coluna": True,
+        "tudo": False,
+        "nota": "total 'certo' 100%",
+        "nota_coluna": "em reais?",
+    }

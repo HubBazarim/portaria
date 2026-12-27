@@ -118,12 +118,17 @@ def test_numero_de_lote_absurdo_nao_derruba_a_pagina(cliente, samples, numero):
 def test_retirar_e_devolver_na_pagina(cliente, samples):
     enviar(cliente, samples / "limpo.csv")
     pagina = enviar(cliente, samples / "reenvio_com_falta.csv").text
-    assert "Vieram antes e não estão neste arquivo" in pagina and "retirar do total" in pagina
+    assert (
+        "Vieram antes e não estão neste arquivo" in pagina
+        and "tirar do total" in pagina
+        and "manter no total" in pagina
+    )
     dados = {"acao": "retirar", "periodo": "2026-10"}
     r = cliente.post("/lotes/2/ausentes", data=dados)
     assert (r.status_code, "Devolver ao total" in r.text) == (200, True)
     r = cliente.post("/lotes/2/ausentes", data=dados | {"acao": "devolver"})
-    assert "retirar do total" in r.text
+    assert "Foi confirmada" in r.text or "Foram confirmadas" in r.text
+    assert "tirar do total" in r.text and "O que fazer agora" not in r.text
     assert cliente.post("/lotes/1/ausentes", data=dados).status_code == 400
     outro_site = cliente.post("/lotes/2/ausentes", data=dados, headers={"origin": "http://exemplo.invalid"})
     assert outro_site.status_code == 403
@@ -250,5 +255,23 @@ def test_menos_linhas_na_mesma_chave_aparece_no_que_fazer(cliente, samples):
     for nome in ("comissoes.xlsx", "comissoes_sem_parcela.csv"):
         r = enviar(cliente, samples / nome, contrato="comissoes")
     assert "Confirme 1 item que veio com menos linhas que antes" in r.text
-    assert "R0021 tinha 2 linhas no lote 1" in r.text
+    assert "recibo R0021: tinha 2 linhas" in r.text
     assert "1 item com menos linhas" in cliente.get("/").text
+
+
+def test_contrato_mudado_e_recusado_antes_de_validar(cliente, samples, pasta):
+    """Com a chave trocada os erros seriam do contrato, e a mensagem mandaria o remetente corrigir o arquivo."""
+    enviar(cliente, samples / "limpo.csv")
+    contrato = pasta / "contracts" / "vendas.yaml"
+    texto = contrato.read_text(encoding="utf-8")
+    contrato.write_text(texto.replace("chave: [pedido_id, item]", "chave: [pedido_id]"), encoding="utf-8")
+    for nome in ("limpo.csv", "reenvio_alterado.csv"):
+        r = enviar(cliente, samples / nome)
+        assert (r.status_code, "Este contrato mudou" in r.text) == (409, True)
+
+
+def test_lote_antigo_avisa_que_ha_envio_mais_novo(cliente, samples):
+    enviar(cliente, samples / "limpo.csv")
+    assert "Há envio mais novo" not in cliente.get("/lotes/1").text
+    enviar(cliente, samples / "reenvio_alterado.csv")
+    assert "Há envio mais novo" in cliente.get("/lotes/1").text

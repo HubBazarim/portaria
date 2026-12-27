@@ -7,17 +7,26 @@ ponto no lugar da vírgula, e o erro só aparece no dashboard. Aí começa a ca�
 
 ## O que a Portaria faz
 
-Fica entre quem envia o arquivo e o banco. Cada linha entra ou volta, com o motivo escrito em português para
-quem enviou. **Na amostra com 28 linhas problemáticas em 802, ela reteve as 28 e nenhuma correta.**
+É para quem recebe planilhas de outras áreas e responde pelos números. Fica entre quem envia o arquivo e o banco de dados.
+Cada linha entra ou volta, com o motivo escrito em português para quem enviou. **Na amostra com 28 linhas problemáticas em 802, ela reteve as 28 e nenhuma correta.**
 
 ```
 O que corrigir:
-  - Linha 62, coluna valor, veio "#N/D": A célula tem um erro de fórmula do Excel. Corrija na origem.
+  - Linha 62, coluna valor, veio "#N/D": A célula tem um erro de fórmula do Excel. Corrija a fórmula na planilha.
   - Linha 130, coluna data_venda, veio "11/25/2026": A data precisa existir no calendário e estar no
     formato DD/MM/AAAA.
   - Linha 131, coluna cnpj, veio "1,23457E+13": O Excel transformou o CNPJ em número e perdeu dígitos.
     Formate a coluna como Texto e digite de novo.
 ```
+
+Quatro palavras que aparecem no resto do texto:
+
+- **Contrato:** o combinado com quem envia, em um arquivo YAML: colunas, tipos e regras.
+- **Chave:** as colunas que identificam uma linha, como pedido e item.
+- **Lote:** cada arquivo recebido ganha um número. `portaria historico` mostra a lista.
+- **Quarentena:** as linhas com erro. Ficam guardadas com o motivo, fora do total, até virem corrigidas.
+
+A **devolutiva** é a mensagem pronta para quem enviou. A Portaria a grava em `data/devolutivas`; quem manda é você.
 
 ## Evidências
 
@@ -32,8 +41,8 @@ O mesmo arquivo enviado duas vezes entra uma só, e uma queda no meio da carga n
 
 ### O mês fechado que muda sem aviso (v1.1)
 
-`portaria fechar vendas 2026-10` fotografa os números de outubro. Se um reenvio mexer neles, a Portaria avisa
-quem opera e pergunta a quem enviou:
+`portaria fechar vendas 2026-10` fotografa os números de outubro. Se um reenvio mexer neles, a Portaria avisa você
+e põe a pergunta na mensagem para quem enviou:
 
 ```
 ALERTA: 2026-10 estava fechado e mudou. Total: R$ 1.154.488,66 -> R$ 1.154.365,21
@@ -41,6 +50,9 @@ ALERTA: 2026-10 estava fechado e mudou. Total: R$ 1.154.488,66 -> R$ 1.154.365,2
 
 Mês aberto não gera alerta. Para ver acontecer: `load samples/limpo.csv`, `fechar vendas 2026-10` e
 `load samples/reenvio_alterado.csv`, sempre com `-c vendas` no `load`.
+
+> Os exemplos desta seção partem de um banco vazio. Para não misturar com o seu, use outro arquivo só na janela atual do
+> PowerShell: `$env:PORTARIA_DB = "data\teste.db"`.
 
 ### A venda que some no reenvio
 
@@ -50,16 +62,18 @@ Faltar no arquivo não prova cancelamento. A Portaria mostra o que não veio, e 
 FALTOU em 2026-10: 3 linhas que vieram antes não estão neste arquivo (R$ 20.602,14): 000104 / 3, 000176 / 2, 000333 / 3.
 ```
 
-`portaria ausentes 2 --retirar` tira do total e `--devolver` desfaz. Para ver acontecer, carregue `samples/limpo.csv` e
+`portaria ausentes 2 --retirar` tira do total todas as que faltaram no lote 2 (com `--periodo`, só as de um mês).
+`--devolver` diz que não foram canceladas: elas ficam no total, e a pergunta não volta no próximo envio. Para ver acontecer, carregue `samples/limpo.csv` e
 depois `samples/reenvio_com_falta.csv`.
 
-Há contratos em que a chave se repete, como um recibo pago em duas parcelas. Neles o envio novo troca todas as linhas
-daquela chave. Se vier uma a menos, ela sai do total, e a Portaria avisa com o antes e o depois
+Há contratos em que a chave se repete, como um recibo pago em duas parcelas. Neles não dá para saber qual parcela
+faltou, então o envio novo troca o conjunto: todas as linhas daquele recibo **no mês que veio**. Se vierem menos linhas, a
+diferença sai do total, e a Portaria avisa com o antes e o depois. Os outros meses não são tocados
 (`samples/comissoes_sem_parcela.csv`, depois de `samples/comissoes.xlsx`).
 
 ### Por que os dois totais não batem (v1.2)
 
-`portaria comparar 1 2` explica a diferença entre duas entregas, chave por chave. Com as amostras `limpo.csv` e
+`portaria comparar 1 2` explica a diferença entre dois envios, chave por chave. Os números são os dos lotes. Com as amostras `limpo.csv` e
 `reenvio_alterado.csv`:
 
 ```
@@ -69,18 +83,20 @@ Lote 1 (limpo.csv): R$ 3.630.055,29
   em quarentena: R$ 0,00 (0 chaves)
   duplicidade: R$ 0,00 (0 chaves)
   valor alterado: +R$ 376,55 (2 chaves)
-  fora da janela: R$ 0,00 (0 chaves)
+  fora do mês comparado: R$ 0,00 (0 chaves)
   não explicado: R$ 0,00
 Lote 2 (reenvio_alterado.csv): R$ 3.630.431,84
 Diferença: +R$ 376,55
 ```
 
+Aqui a comparação é entre os dois arquivos inteiros, com todos os meses. O alerta de mês fechado, acima, olha só outubro.
+
 O que nenhuma categoria explica aparece em "não explicado", nunca é escondido. Contra um total sem detalhe
-(`portaria comparar 1 --total 1.154.488,66`), ela mostra só a diferença e pistas, marcadas como hipóteses.
+(`portaria comparar 1 --total 3.600.000,00`), ela mostra só a diferença e pistas, marcadas como hipóteses.
 
 ### O mesmo cliente escrito de formas diferentes (v1.3)
 
-`portaria chaves sugerir clientes` une sozinha só CNPJs idênticos. Matriz e filiais (mesma raiz de 8 posições) são
+Carregue um cadastro (`portaria load samples/clientes.csv -c clientes`) e rode `portaria chaves sugerir clientes`. Ela une sozinha só CNPJs idênticos. Matriz e filiais (mesma raiz de 8 posições) são
 agrupadas, sem fundir. Nomes parecidos no mesmo município vão para uma fila, e uma pessoa decide em
 `portaria chaves revisar clientes`. Toda união pode ser desfeita e toda separação pode ser reaberta, em qualquer ordem.
 Quem foi separado não volta a ficar junto por meio de um terceiro cadastro.
@@ -89,8 +105,7 @@ Se um CNPJ é corrigido no cadastro e deixa de ser igual, o próximo `chaves sug
 par na fila. União aprovada por uma pessoa não é desligada: a ferramenta avisa que os CNPJs não combinam mais.
 
 O resultado fica na tabela `chave_final`, refeita a cada carga do cadastro e a cada decisão. Ela só traz quem foi unido a
-outro. No Power BI, use junção à esquerda e, onde
-vier vazio, o próprio código do cliente: a junção interna perderia todos os demais.
+outro. No Power BI, use junção à esquerda e, onde vier vazio, o próprio código do cliente: a junção interna perderia todos os demais.
 
 Medido com `python scripts/medir_chaves.py` em 224 cadastros sintéticos rotulados:
 
@@ -109,7 +124,8 @@ linha também é armadilha e fica no fim da fila. No total, 45 dos 56 repetidos 
 
 `portaria mcp` abre um servidor MCP com `listar_datasets`, `perfil` e `agregar`. O agente recebe somas de grupos com 10
 registros ou mais, nunca linhas, e não escreve SQL. Perguntado sobre vendas por mês, ele recebe `2026-10: 1154488.66`.
-Perguntado por CNPJ, recebe uma recusa. Os dois casos estão em `python -m pytest tests/test_cortina.py -q -k readme`. Agregado não é garantia de anonimato: o que protege e o que não protege está em
+Perguntado por CNPJ, recebe uma recusa. Os dois casos estão em `python -m pytest tests/test_cortina.py -q -k readme`.
+Agregado não é garantia de anonimato: o que protege e o que não protege está em
 [docs/cortina.md](docs/cortina.md).
 
 ## Limites
@@ -118,19 +134,21 @@ Perguntado por CNPJ, recebe uma recusa. Os dois casos estão em `python -m pytes
   erros acontecem numa empresa real.
 - CNPJ e CPF têm só os dígitos conferidos. A Portaria não consulta a Receita: um CNPJ válido pode não existir.
 - Um valor errado no formato certo (R$ 100 no lugar de R$ 1.000) entra. O contrato pode limitar mínimo e máximo.
-- Venda que some do reenvio continua no total até alguém decidir. Se ninguém ler o aviso, um cancelamento passa
-  ([D10](DECISIONS.md)).
-- A chave, a coluna de valor e a de período de um contrato não podem mudar depois que há dados: a carga é recusada, porque
-  o total antigo mudaria junto. O caminho é outro nome de contrato ([D24](DECISIONS.md)).
-- O alerta de mês fechado compara somas e contagens. Duas vendas do mesmo vendedor que trocam de valor entre si não
-  mudam nenhuma das duas, e não geram alerta; `portaria comparar` mostra as duas.
+- Venda que some do reenvio continua no total até alguém decidir. Se ninguém ler o aviso, o total fica maior do que
+  deveria ([D10](DECISIONS.md)).
+- A chave de um contrato e o tipo de uma coluna não mudam depois que há dados. A coluna de valor e a de período só mudam se
+  nenhuma linha que está valendo mudar de valor ou de mês. Fora disso a carga é recusada, e o caminho é outro nome de
+  contrato ([D24](DECISIONS.md)).
+- O alerta de mês fechado compara somas e contagens. Se duas vendas do mesmo vendedor trocam de valor
+  entre si, a soma e a contagem ficam iguais, e não há alerta. `portaria comparar` mostra as duas vendas.
 - Em célula mesclada do Excel só a primeira linha tem o valor; as outras chegam vazias.
-- A unificação de clientes só foi medida em cadastro inventado. A Cortina mostra somas, o que não garante anonimato.
+- A unificação de clientes só foi medida em cadastro inventado. O servidor para agentes de IA mostra somas, o que não garante
+  anonimato.
 - A página web não tem login. Ela só atende a própria máquina.
 
 ## Como usar
 
-No PowerShell, com Python 3.12 ou mais novo. Confira antes com `python --version`: se vier 3.11 ou menos, troque
+No PowerShell, dentro da pasta do projeto, com Python 3.12 ou mais novo. Confira antes com `python --version`: se vier 3.11 ou menos, troque
 `python` na primeira linha pelo caminho completo do 3.12.
 
 ```powershell
@@ -141,30 +159,55 @@ python -m venv .venv
 .venv\Scripts\portaria serve
 ```
 
-Com Docker, copie `.env.example` para `.env`, preencha `POSTGRES_PASSWORD` e rode `docker compose up`. A página
+Nos exemplos deste texto, `portaria` quer dizer `.venv\Scripts\portaria`. Depois de `.venv\Scripts\activate`, basta
+digitar `portaria`. Sem configurar nada, o banco é o arquivo `data/portaria.db` (SQLite). Para consultar por SQL, use a
+visão `atual_vendas_mensais`: ela tem uma linha por venda, sempre a versão que vale.
+
+### Com a sua planilha
+
+1. `portaria init minha.xlsx` (ou `.csv`) cria `contracts/minha.yaml` com as colunas e os tipos que ele percebeu.
+2. Abra o arquivo e confira **chave**, **valor** (em `conciliacao`), **período** e **tipos**. São eles que não mudam depois
+   da primeira carga. Coluna que veio como `texto` por causa de uma célula errada deve ser corrigida agora.
+3. `portaria check minha.xlsx -c minha` mostra o que passaria, sem gravar. O nome em `-c` é o do arquivo em `contracts/`.
+4. `portaria load minha.xlsx -c minha` grava.
+
+```yaml
+chave: [pedido, item]                 # o que identifica uma linha
+periodo: { coluna: data }             # de que mês ela é
+colunas:
+  pedido: { tipo: texto, obrigatorio: true, apelidos: ["Nº do pedido"] }   # outros títulos aceitos
+  item:   { tipo: inteiro, obrigatorio: true }
+  data:   { tipo: data, formato: "DD/MM/AAAA", obrigatorio: true }
+  total:  { tipo: dinheiro_br, obrigatorio: true, min: 0 }                 # 1.234,56
+conciliacao: { valor: total, grupos: [] }                                  # o que somar
+```
+
+[contracts/vendas.yaml](contracts/vendas.yaml) é um exemplo completo, e
+[contracts/comissoes.yaml](contracts/comissoes.yaml) mostra CPF, lista de valores, máximo e parcelas.
+
+### Com Docker
+
+Copie `.env.example` para `.env`, preencha `POSTGRES_PASSWORD` e rode `docker compose up`. A página
 abre em http://127.0.0.1:8000 (se a porta estiver ocupada, defina `PORTARIA_PORTA` no `.env`).
 
 > Se o projeto fica em Documentos e o Windows barra a gravação, é o Acesso Controlado a Pastas. Use o Docker
-> ou aponte `PORTARIA_DB` e `PORTARIA_DEVOLUTIVAS` para outra pasta.
+> ou aponte `PORTARIA_DB` (um arquivo) e `PORTARIA_DEVOLUTIVAS` (uma pasta) para outro lugar.
 
 | Comando | O que faz |
 |---|---|
-| `portaria init amostra.csv` | rascunho de contrato, para você revisar |
+| `portaria init minha.csv` | cria um rascunho de contrato em `contracts/`, para você revisar |
 | `portaria check arq.csv -c vendas` | confere e não grava |
 | `portaria load arq.csv -c vendas` | confere, grava e escreve a devolutiva; `--de-novo` refaz um arquivo que já entrou |
 | `portaria mapear arq.csv -c vendas` | sugere o de-para quando o título de uma coluna mudou |
 | `portaria historico vendas` | lotes recebidos |
 | `portaria fechar vendas 2026-10` | fotografa o mês; mudança depois disso gera alerta |
-| `portaria ausentes 2 --retirar` | tira do total o que faltou no reenvio, com `--devolver` para desfazer |
+| `portaria ausentes 2 --retirar` | tira do total o que faltou no lote 2; com `--devolver`, mantém ou devolve |
 | `portaria comparar 1 2` | explica a diferença entre dois lotes e grava o relatório em cascata |
 | `portaria chaves sugerir\|revisar\|decisoes\|desfazer\|reabrir clientes` | acha clientes repetidos, com decisão humana |
 | `portaria mcp` | servidor para agentes de IA, só com somas |
-| `portaria serve` | página local, no endereço que aparece na tela |
+| `portaria serve` | página local para enviar arquivos e ver os resultados |
 
 Saída: `0` tudo aceito · `1` há quarentena · `2` lote rejeitado · `3` erro de uso · `4` falha inesperada.
-
-O combinado com quem envia fica em um arquivo YAML: [contracts/vendas.yaml](contracts/vendas.yaml).
-[contracts/comissoes.yaml](contracts/comissoes.yaml) mostra CPF, lista de valores e máximo.
 
 ## Arquitetura
 
@@ -186,9 +229,11 @@ flowchart TD
 
 ## Uso de IA
 
-**No produto.** O modelo só aparece no `portaria mapear`, para títulos que a similaridade não resolve. Recebe
-nomes e tipos de coluna, nunca valores (há um teste para isso), e nada é gravado sem você aprovar. Com
-`LLM_MODE=off` todo o resto funciona igual.
+**No produto.** Há dois pontos de contato com IA, e nenhum deles é necessário para conferir e gravar arquivos.
+
+- `portaria mapear` pede ajuda a um modelo para títulos que a similaridade não resolve. Ele recebe nomes e tipos de coluna,
+  nunca valores (há um teste para isso), e nada é gravado sem você aprovar. Com `LLM_MODE=off` só essa ajuda some.
+- `portaria mcp`, se você ligar, entrega somas de grupos com 10 registros ou mais ao agente que você conectar.
 
 **Onde ele erra.** Medido em 21 títulos a ligar e 8 armadilhas (`python scripts/avaliar_depara.py`, 27/12/2026). O
 modelo vem de `OLLAMA_MODEL`; use o nome que aparece em `ollama list`:

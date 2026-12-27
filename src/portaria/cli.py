@@ -17,6 +17,7 @@ from portaria.chaves import unificacao
 from portaria.concilia import cascata
 from portaria.core import devolutiva, mapeamento, rascunho
 from portaria.core.banco import Banco, ErroBanco
+from portaria.core.carga import conferir_contrato
 from portaria.core.carga import historico as listar_lotes
 from portaria.core.contrato import Contrato, ErroContrato, carregar, ler_texto, localizar, normalizar
 from portaria.core.leitura import ErroLeitura, Planilha, VariasAbas, ler_caminho
@@ -84,7 +85,10 @@ def init(
     ler_texto(texto, destino.name)
     destino.parent.mkdir(parents=True, exist_ok=True)
     destino.write_text(texto, encoding="utf-8", newline="\n")
-    typer.echo(f"Rascunho criado em {destino}. Revise tipos, chave e limites antes de usar.")
+    typer.echo(
+        f"Rascunho criado em {destino}. Revise chave, valor, período e tipos: eles não mudam depois da "
+        f"primeira carga. Para conferir com ele: portaria check {amostra} -c {nome}"
+    )
 
 
 @app.command()
@@ -110,8 +114,10 @@ def load(
 ) -> None:
     """Valida, grava no banco e escreve a devolutiva para quem enviou."""
     _, c = _abrir(contrato)
-    resultado = validar_arquivo(_existe(arquivo), c)
+    caminho = _existe(arquivo)
     with Banco(config.banco()) as banco:
+        conferir_contrato(banco, c)  # antes de validar: com a chave trocada, os erros não seriam do arquivo
+        resultado = validar_arquivo(caminho, c)
         recebido = servico.receber(banco, resultado, de_novo=de_novo)
     carga, d = recebido.carga, recebido.devolutiva
     if carga.ja_existia:
@@ -140,10 +146,14 @@ def load(
             typer.echo(
                 f"FALTOU em {devolutiva.falta_em_texto(f)}" if f.periodo else devolutiva.falta_em_texto(f)
             )
+        for o in d.internos:
+            typer.echo(f"ATENÇÃO: {o['mensagem']}")
         for o in d.encolheram:
             typer.echo(f"MENOS LINHAS: {o['mensagem']}")
         if d.faltas:
-            typer.echo(f"Se foram canceladas: portaria ausentes {carga.lote_id} --retirar")
+            typer.echo(
+                f"Foram canceladas? portaria ausentes {carga.lote_id} --retirar. Não foram? --devolver mantém no total."
+            )
         typer.echo(f"Gravado como lote {carga.lote_id}. Devolutiva:")
         for caminho in devolutiva.salvar(d, config.pasta_devolutivas()):
             typer.echo(f"  {caminho}")
@@ -239,7 +249,9 @@ def fechar(
 def ausentes(
     lote: Annotated[int, typer.Argument(help="Número do lote.", min=1, max=2**63 - 1)],
     retirar: Annotated[bool, typer.Option("--retirar", help="Tira do total. Pode ser desfeito.")] = False,
-    devolver: Annotated[bool, typer.Option("--devolver", help="Desfaz a retirada.")] = False,
+    devolver: Annotated[
+        bool, typer.Option("--devolver", help="Mantém no total, ou desfaz a retirada.")
+    ] = False,
     periodo: Annotated[str | None, typer.Option(help="Só um mês, como 2027-01.")] = None,
 ) -> None:
     """Mostra o que veio antes e faltou neste lote. Você decide se sai do total."""
@@ -249,14 +261,14 @@ def ausentes(
         c = servico.contrato_do_lote(banco, lote, config.pasta_contratos())
         if retirar or devolver:
             mudou = ausencias.decidir(banco, c, lote, retirar=retirar, periodo=periodo)
-            typer.echo(f"{mudou} {'retiradas do' if retirar else 'devolvidas ao'} total.")
+            typer.echo(f"{mudou} {'retiradas do total' if retirar else 'confirmadas no total'}.")
         d = devolutiva.do_banco(banco, lote)
     faltas = [f for f in d.faltas if periodo in (None, f.periodo)]
     for f in faltas:
         typer.echo(devolutiva.falta_em_texto(f))
         for x in f.linhas:
             valor = f" | {devolutiva.reais(x['valor'])}" if x["valor"] is not None else ""
-            situacao = "retirada" if x["retirada"] else "no total"
+            situacao = "retirada" if x["retirada"] else "mantida no total" if x["decidido_em"] else "no total"
             if x["voltou_em"]:
                 situacao = f"voltou no lote {x['voltou_em']}"
             typer.echo(f"  {x['chave']}{valor} | {situacao}")

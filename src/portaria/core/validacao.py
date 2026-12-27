@@ -178,12 +178,14 @@ def _conferir_estrutura(planilha: Planilha, contrato: Contrato, resultado: Resul
     def anotar(coluna, regra, mensagem, grave=True):
         resultado.estrutura.append(Ocorrencia(None, coluna, regra, "", mensagem, grave))
 
+    estranhos: list[str] = []
     for i, titulo in enumerate(planilha.cabecalho):
         nome = donos.get(normalizar(titulo))
         if nome is None:
             grave = contrato.politica.coluna_extra == "rejeitar"
+            estranhos.append(titulo) if titulo else None
             rotulo = titulo or f"(coluna {i + 1}, sem nome)"
-            fim = "Remova e reenvie." if grave else "Ela foi ignorada."
+            fim = "Remova e reenvie." if grave else "O conteúdo dela não é usado."
             anotar(rotulo, "coluna_extra", f"A coluna '{rotulo}' não faz parte do combinado. {fim}", grave)
         elif nome in posicoes:
             anotar(nome, "coluna_repetida", f"A coluna '{nome}' aparece mais de uma vez. Deixe só uma.")
@@ -193,7 +195,16 @@ def _conferir_estrutura(planilha: Planilha, contrato: Contrato, resultado: Resul
         if nome in posicoes:
             continue
         if coluna.obrigatorio:
-            anotar(nome, "coluna_faltando", f"Falta a coluna '{nome}'. Inclua ou corrija o título e reenvie.")
+            como = "Inclua a coluna, ou corrija o título, e reenvie."
+            if estranhos:
+                lista = ", ".join(f"'{t}'" for t in estranhos[:5]) + (
+                    " e outros" if len(estranhos) > 5 else ""
+                )
+                como = (
+                    f"O arquivo tem títulos que não reconhecemos: {lista}. Se um deles é esta coluna, troque o título "
+                    f"para '{nome}' e mantenha os dados."
+                )
+            anotar(nome, "coluna_faltando", f"Falta a coluna '{nome}'. {como}")
         else:
             anotar(
                 nome, "coluna_opcional_ausente", f"A coluna opcional '{nome}' não veio; ficou vazia.", False
@@ -223,7 +234,8 @@ def _conferir_linhas(planilha: Planilha, contrato: Contrato, posicoes: dict[str,
                 else:
                     if texto in ERROS_EXCEL:
                         raise ErroValor(
-                            "erro_excel", "A célula tem um erro de fórmula do Excel. Corrija na origem."
+                            "erro_excel",
+                            "A célula tem um erro de fórmula do Excel. Corrija a fórmula na planilha.",
                         )
                     convertido = converter(texto)
                     valor, avisos = convertido.valor, convertido.avisos
@@ -255,10 +267,10 @@ def _largura(linha: Linha, largura: int, veio_de_csv: bool) -> Ocorrencia | None
     tem = len(linha.celulas)
     # No Excel, célula vazia no fim da linha não é gravada. No CSV, faltar separador é erro.
     if tem < largura and veio_de_csv:
-        mensagem = f"A linha tem {tem} colunas e o cabeçalho tem {largura}. Confira se falta um separador."
+        mensagem = f"A linha tem {tem} colunas e o cabeçalho tem {largura}. Falta uma coluna ou um separador de colunas."
         return Ocorrencia(linha.numero, "", "colunas_a_menos", "", mensagem)
     if any(c.strip() for c in linha.celulas[largura:]):
-        mensagem = f"A linha tem {tem} colunas e o cabeçalho tem {largura}. Confira se há um separador sobrando no texto."
+        mensagem = f"A linha tem {tem} colunas e o cabeçalho tem {largura}. Veja se algum texto tem um separador de colunas no meio."
         return Ocorrencia(linha.numero, "", "colunas_a_mais", "", mensagem)
     return None
 
@@ -340,7 +352,9 @@ def _conferir_chave(contrato: Contrato, r: Resultado) -> None:
         primeira = linhas[0]
         if contrato.politica.chave_repetida == "avisar":
             for linha in linhas[1:]:
-                mensagem = f"Mesma chave da linha {primeira.numero}; as duas foram aceitas."
+                mensagem = (
+                    f"Mesmo {' + '.join(contrato.chave)} da linha {primeira.numero}; as duas foram aceitas."
+                )
                 r.avisos.append(Ocorrencia(linha.numero, rotulo, "chave_repetida", "", mensagem, False))
         elif all(linha.valores == primeira.valores for linha in linhas):
             for linha in linhas[1:]:
@@ -349,5 +363,5 @@ def _conferir_chave(contrato: Contrato, r: Resultado) -> None:
         else:
             for linha in linhas:
                 outras = ", ".join(str(o.numero) for o in linhas if o is not linha)
-                mensagem = f"Mesma chave da linha {outras}, com dados diferentes. Deixe só a correta."
+                mensagem = f"Mesmo {' + '.join(contrato.chave)} da linha {outras}, com dados diferentes. Deixe só a correta."
                 r.erros.append(Ocorrencia(linha.numero, rotulo, "chave_conflitante", "", mensagem))

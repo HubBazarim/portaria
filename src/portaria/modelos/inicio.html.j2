@@ -2,21 +2,22 @@
 {% from "partes.html.j2" import cancela %}
 {% block corpo %}
 <h1>Confira um arquivo antes de gravar</h1>
-<p class="sub">A Portaria mostra o que entra no banco e o que precisa voltar para quem enviou.</p>
+<p class="sub">A Portaria mostra o que pode ser gravado e o que precisa voltar para quem enviou.</p>
 {% if erro %}<p class="erro folha REJEITADO" role="alert">{{ erro }}</p>{% endif %}
 {% if contratos %}
 <form class="balcao folha" method="post" action="/enviar" enctype="multipart/form-data">
   <label>Arquivo<input type="file" name="arquivo" accept=".csv,.xlsx" required><span class="dica">CSV ou Excel (.xlsx)</span></label>
-  <label>Contrato<select name="contrato" required>{% if contratos | length > 1 %}<option value="">Escolha</option>{% endif %}{% for c in contratos %}<option{% if c == escolhido %} selected{% endif %}>{{ c }}</option>{% endfor %}</select><span class="dica">O combinado de colunas e regras</span></label>
+  <label>Contrato<select name="contrato" required>{% if contratos | length > 1 %}<option value="">Escolha</option>{% endif %}{% for c in contratos %}<option{% if c == escolhido %} selected{% endif %}>{{ c }}</option>{% endfor %}</select><span class="dica">O modelo da planilha: colunas e regras combinadas</span></label>
   <div class="botoes"><button class="principal" name="acao" value="conferir">Conferir sem gravar</button>
-  <button name="acao" value="gravar">Conferir e gravar</button></div>
+  <button name="acao" value="gravar">Conferir e gravar</button>
+  <span class="dica inteira">Ao gravar, as linhas certas entram e as que têm erro ficam separadas, com o motivo.</span></div>
 </form>
 {% else %}<p>Nenhum contrato encontrado. Crie o primeiro no terminal: <code>portaria init amostra.csv</code>.</p>{% endif %}
 <h2>Arquivos recebidos</h2>
 {% if lotes %}
 <ul class="recebidos folha">{% for l in lotes %}
 <li><div><a href="/lotes/{{ l.id }}">{{ l.arquivo }}</a><small>Lote {{ l.id }}, {{ l.contrato }}, {{ l.recebido_em | data_br }}</small></div>
-<div>{{ cancela(l.aceitas, l.quarentena, l.status) }}<small>{{ l.aceitas | milhar }} aceitas{% if l.quarentena %}, {{ l.quarentena | milhar }} em quarentena{% endif %}</small></div>
+<div>{{ cancela(l.aceitas, l.quarentena, l.status) }}<small>{{ l.aceitas | quantas("aceita", "aceitas") }}{% if l.quarentena %}, {{ l.quarentena | milhar }} em quarentena{% endif %}</small></div>
 <div><strong class="{{ l.status }}">{{ situacoes[l.status] }}</strong>{% for ponto in l.pontos %}<span class="ponto"><br>{{ ponto }}</span>{% endfor %}</div></li>
 {% endfor %}</ul>
 {% if lotes | length == 20 %}<p class="sub">Estes são os 20 mais recentes. Para ver todos, use <code>portaria historico</code> no terminal.</p>{% endif %}

@@ -2,6 +2,7 @@
 
 import csv
 import io
+import json
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -9,16 +10,21 @@ from pathlib import Path
 from jinja2 import Environment, PackageLoader, StrictUndefined
 
 from .banco import Banco
-from .carga import nome_seguro
+from .carga import LINHAS_DE_VOLTA, LINHAS_FORA, nome_seguro
 from .validacao import Resultado
 
 _LIMITE_MENSAGEM = 100
 MENOS_LINHAS = "menos_linhas_na_chave"
+_INTERNOS = (LINHAS_DE_VOLTA, LINHAS_FORA)
 STATUS = {
     "ACEITO": "Arquivo aceito",
     "COM_QUARENTENA": "Aceito em parte",
     "REJEITADO": "Arquivo recusado",
 }
+
+
+def _aberta(linha: dict) -> bool:
+    return linha["voltou_em"] is None and not linha["retirada"] and linha["decidido_em"] is None
 
 
 @dataclass(frozen=True)
@@ -50,7 +56,21 @@ class Falta:
     @property
     def abertas(self) -> int:
         """Continuam no total, esperando alguém decidir."""
-        return self.faltaram - self.voltaram - self.retiradas
+        return len(self._abertas)
+
+    @property
+    def _abertas(self) -> list[dict]:
+        return [x for x in self.linhas if _aberta(x)]
+
+    @property
+    def mantidas(self) -> int:
+        """Alguém confirmou que não foram canceladas."""
+        return self.faltaram - self.voltaram - self.retiradas - self.abertas
+
+    @property
+    def valor_aberto(self) -> int | None:
+        valores = [x["valor"] for x in self._abertas if x["valor"] is not None]
+        return sum(valores) if valores else None
 
     @property
     def decidida(self) -> bool:
@@ -62,6 +82,7 @@ class Falta:
         partes = []
         for n, uma, varias in (
             (self.retiradas, "foi retirada do total", "foram retiradas do total"),
+            (self.mantidas, "foi confirmada e segue no total", "foram confirmadas e seguem no total"),
             (self.voltaram, "já voltou em outro envio", "já voltaram em outro envio"),
             (
                 self.abertas,
@@ -101,6 +122,8 @@ class Devolutiva:
     ausentes: list[dict] = field(default_factory=list)
     encolheram: list[dict] = field(default_factory=list)  # chaves que vieram com menos linhas que antes
     vieram: dict[str, int] = field(default_factory=dict)  # período -> linhas aceitas neste lote
+    internos: list[dict] = field(default_factory=list)  # para quem opera, não para quem enviou
+    chave: str = ""  # nomes das colunas da chave
     superadas: int = 0
     versao_anterior: int | None = None
 
@@ -136,7 +159,41 @@ class Devolutiva:
 
     @property
     def a_confirmar(self) -> bool:
-        return bool(self.totais_alterados or self.divisoes_alteradas or self.faltas or self.encolheram)
+        return bool(self.perguntas)
+
+    @property
+    def abertas(self) -> list[Falta]:
+        return [f for f in self.faltas if f.abertas]
+
+    @property
+    def perguntas(self) -> list[str]:
+        """O que quem enviou precisa responder. Cada item se explica sozinho e diz o que vale até a resposta."""
+        saida = []
+        for periodo, grupos in self.fechados.items():
+            if total := next((g for g in grupos if not g["grupo"]), None):
+                partes = [
+                    f"{nome} passou de {medida(a['antes'], a['metrica'])} para {medida(a['depois'], a['metrica'])}"
+                    for nome, a in (("o total", total["valor"]), ("o número de linhas", total["linhas"]))
+                    if a
+                ]
+                saida.append(
+                    f"{_maiuscula(mes_por_extenso(periodo))} já estava fechado. Com este arquivo, {' e '.join(partes)}. "
+                    "Já está valendo assim. Essa mudança era esperada?"
+                )
+        for periodo, grupos in self.divisoes_alteradas.items():
+            partes = [
+                f"{_plano(a['grupo'])} de {reais(a['antes'])} para {reais(a['depois'])}" for a in grupos[:6]
+            ]
+            saida.append(
+                f"{_maiuscula(mes_por_extenso(periodo))} já estava fechado. O total é o mesmo, mas a divisão mudou: "
+                f"{'; '.join(partes)}{'; e outros' if len(grupos) > 6 else ''}. Essa mudança era esperada?"
+            )
+        saida += [_pergunta_da_falta(f, self.chave) for f in self.abertas]
+        saida += [
+            f"{_plano(o['mensagem'])} Se faltou linha, reenvie o arquivo completo. Se está certo assim, confirme."
+            for o in self.encolheram
+        ]
+        return saida
 
     @property
     def faltas(self) -> list[Falta]:
@@ -180,6 +237,7 @@ def do_banco(banco: Banco, lote_id: int) -> Devolutiva | None:
         for nome in ("quarentena", "aviso")
     }
     dados = lote[0]
+    base = banco.consultar("SELECT base FROM base_total WHERE contrato = ?", (dados["contrato"],))
     return Devolutiva(
         arquivo=dados["arquivo"],
         contrato=dados["contrato"],
@@ -194,17 +252,19 @@ def do_banco(banco: Banco, lote_id: int) -> Devolutiva | None:
         estrutura=[o for o in itens["quarentena"] if o["linha"] is None],
         erros=[o for o in itens["quarentena"] if o["linha"] is not None],
         avisos=sorted(
-            (o for o in itens["aviso"] if o["regra"] != MENOS_LINHAS),
+            (o for o in itens["aviso"] if o["regra"] not in (MENOS_LINHAS, *_INTERNOS)),
             key=lambda o: (o["linha"] or 0, o["coluna"]),
         ),
         encolheram=[o for o in itens["aviso"] if o["regra"] == MENOS_LINHAS],
+        internos=[o for o in itens["aviso"] if o["regra"] in _INTERNOS],
+        chave=" / ".join(json.loads(base[0]["base"])["chave"]) if base else "",
         alertas=banco.consultar(
             "SELECT periodo, grupo, metrica, fechado, antes, depois FROM alerta WHERE lote_id = ? "
             "ORDER BY periodo, grupo, metrica",
             (lote_id,),
         ),
         ausentes=banco.consultar(
-            "SELECT periodo, chave, valor, retirada, voltou_em FROM ausencia WHERE lote_id = ? "
+            "SELECT periodo, chave, valor, retirada, voltou_em, decidido_em FROM ausencia WHERE lote_id = ? "
             "ORDER BY periodo, lote_origem, linha",
             (lote_id,),
         ),
@@ -283,6 +343,7 @@ def ambiente(html: bool) -> Environment:
         "sinal": sinal,
         "medida": medida,
         "falta": falta_em_texto,
+        "quantas": quantas,
     }
     return env
 
@@ -300,6 +361,38 @@ def falta_em_texto(f: Falta) -> str:
     if f.parcial and f.abertas:
         frase += f" Parece que o arquivo veio incompleto: trouxe {milhar(f.vieram)}."
     return f"{frase} {f.situacao}"
+
+
+def _maiuscula(frase: str) -> str:
+    return frase[:1].upper() + frase[1:]
+
+
+def _pergunta_da_falta(f: Falta, chave: str) -> str:
+    """Só o que ainda espera resposta. O que já voltou, ou já foi decidido, não é problema de quem enviou."""
+    linhas, uma = f._abertas, f.abertas == 1
+    quais = ", ".join(_plano(x["chave"]) for x in linhas[:10])
+    quais += f" e mais {milhar(len(linhas) - 10)}" if len(linhas) > 10 else ""
+    valor = f", no valor de {reais(f.valor_aberto)}" if f.valor_aberto is not None else ""
+    frase = (
+        (f"{_maiuscula(mes_por_extenso(f.periodo))}: " if f.periodo else "")
+        + (
+            "1 linha que veio antes não está"
+            if uma
+            else f"{milhar(len(linhas))} linhas que vieram antes não estão"
+        )
+        + f" neste arquivo{valor}{f' ({chave})' if chave else ''}: {quais}. "
+    )
+    if f.parcial:
+        frase += f"Faltou mais do que veio ({milhar(f.vieram)}): confira se este é o arquivo certo. "
+    return frase + (
+        "Ela foi cancelada ou faltou por engano? Até a sua resposta, ela continua no total."
+        if uma
+        else "Elas foram canceladas ou faltaram por engano? Até a sua resposta, elas continuam no total."
+    )
+
+
+def quantas(numero: int, uma: str, varias: str) -> str:
+    return f"{milhar(numero)} {uma if numero == 1 else varias}"
 
 
 def mensagem(d: Devolutiva) -> str:

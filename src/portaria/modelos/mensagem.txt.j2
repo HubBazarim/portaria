@@ -1,9 +1,10 @@
-{% if d.status == "ACEITO" and d.a_confirmar %}
-Assunto: {{ d.arquivo }}: {{ d.aceitas | milhar }} linhas aceitas, com um ponto a confirmar
-{% elif d.status == "ACEITO" %}
-Assunto: {{ d.arquivo }}: tudo certo, {{ d.aceitas | milhar }} linhas aceitas
+{% set n = d.perguntas | length %}
+{% set pontos = n | quantas("ponto a confirmar", "pontos a confirmar") %}
+{% set aceitas = d.aceitas | quantas("linha aceita", "linhas aceitas") %}
+{% if d.status == "ACEITO" %}
+Assunto: {{ d.arquivo }}: {{ aceitas ~ ", com " ~ pontos if n else "tudo certo, " ~ aceitas }}
 {% elif d.status == "COM_QUARENTENA" %}
-Assunto: {{ d.arquivo }}: {{ d.aceitas | milhar }} linhas aceitas, {{ d.quarentena | milhar }} para corrigir
+Assunto: {{ d.arquivo }}: {{ aceitas }}, {{ d.quarentena | milhar }} para corrigir{{ " e " ~ pontos if n }}
 {% else %}
 Assunto: {{ d.arquivo }}: arquivo recusado, precisa de correção
 {% endif %}
@@ -15,24 +16,19 @@ Recebemos o arquivo {{ d.arquivo }} em {{ d.recebido_em | data_br }}{% if d.lote
   Recebidas:     {{ d.recebidas | milhar }}
   Aceitas:       {{ d.aceitas | milhar }}
   Em quarentena: {{ d.quarentena | milhar }}
-{% if d.a_confirmar %}
+{% if d.status == "REJEITADO" %}
 
-Confirme, por favor:
+Nada deste arquivo entrou. O que você enviou antes continua valendo.
 {% endif %}
-{% for a in d.totais_alterados %}
-  - {{ a.periodo }} já estava fechado e este arquivo mudou {{ "o total" if a.metrica == "soma_centavos" else "o número de linhas" }} de {{ a.antes | medida(a.metrica) }} para {{ a.depois | medida(a.metrica) }}. Foi intencional?
+{% if n %}
+
+Responda esta mensagem, por favor:
+{% for pergunta in d.perguntas[:20] %}
+  {{ loop.index }}. {{ pergunta }}
 {% endfor %}
-{% for periodo, grupos in d.divisoes_alteradas.items() %}
-  - {{ periodo }} já estava fechado. O total é o mesmo, mas a divisão mudou:{% for a in grupos[:6] %} {{ a.grupo | plano }} de {{ a.antes | reais }} para {{ a.depois | reais }}{{ ";" if not loop.last }}{% endfor %}{{ "; e outros" if grupos | length > 6 }}. Foi intencional?
-{% endfor %}
-{% for f in d.faltas %}
-  - {{ f | falta }}
-{% endfor %}
-{% for o in d.encolheram[:20] %}
-  - {{ o.mensagem | plano }} Faltou alguma linha no arquivo?
-{% endfor %}
-{% if d.encolheram | length > 20 %}
-  ... e mais {{ (d.encolheram | length - 20) | milhar }} na mesma situação.
+{% if n > 20 %}
+  ... e mais {{ (n - 20) | milhar }} na mesma situação.
+{% endif %}
 {% endif %}
 {% if d.estrutura %}
 
@@ -43,7 +39,7 @@ Por que o arquivo foi recusado:
 {% endif %}
 {% if d.erros %}
 
-O que corrigir:
+O que corrigir (a linha 1 é a dos títulos, e os números são os do arquivo que você enviou):
 {% for o in d.erros[:limite] %}
   - Linha {{ o.linha }}{% if o.coluna %}, coluna {{ o.coluna }}{% endif %}{% if o.valor %}, veio "{{ o.valor | plano }}"{% endif %}: {{ o.mensagem | plano }}
 {% endfor %}
@@ -69,4 +65,5 @@ As linhas que já entraram não serão contadas em dobro.
 {% endif %}
 {% endif %}
 
-Mensagem automática da Portaria. Nenhum dado seu foi alterado.
+Mensagem preparada pela Portaria, que confere os arquivos antes de gravar.
+O seu arquivo não foi alterado{{ "; os ajustes acima foram feitos só na gravação" if d.avisos and d.status != "REJEITADO" }}.

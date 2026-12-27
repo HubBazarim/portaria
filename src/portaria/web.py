@@ -15,7 +15,7 @@ from portaria.cartorio import ausencias
 from portaria.concilia.cascata import ErroConciliacao, comparar
 from portaria.core import devolutiva
 from portaria.core.banco import Banco, ErroBanco
-from portaria.core.carga import ContratoMudou
+from portaria.core.carga import ContratoMudou, conferir_contrato
 from portaria.core.contrato import ErroContrato, localizar
 from portaria.core.contrato import carregar as abrir_contrato
 from portaria.core.validacao import validar_conteudo
@@ -113,6 +113,7 @@ def criar_app() -> FastAPI:
 
     def relatorio(d: devolutiva.Devolutiva, banco: Banco | None = None, **extra) -> HTMLResponse:
         if banco:
+            extra["posterior"] = servico.posterior(banco, d)
             extra["anterior"] = servico.anterior(banco, d, config.pasta_contratos())
             extra["mensagem"] = devolutiva.mensagem(d)
         return HTMLResponse(modelos.get_template("relatorio.html.j2").render(d=d, web=True, **extra))
@@ -140,6 +141,11 @@ def criar_app() -> FastAPI:
             return pagina_inicial(str(erro), 400)
         if not arquivo.filename:
             return pagina_inicial("Escolha um arquivo antes de enviar.", 400, contrato)
+        if (
+            acao == "gravar"
+        ):  # antes de validar: com a chave trocada, os erros seriam do contrato, e não do arquivo
+            with Banco(config.banco()) as banco:
+                conferir_contrato(banco, c)
         # Lê um byte além do limite: basta para o validador recusar sem guardar o resto.
         conteudo = arquivo.file.read(int(c.arquivo.max_mb * 1024 * 1024) + 1)
         resultado = validar_conteudo(conteudo, arquivo.filename, c, arquivo.size)

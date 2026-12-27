@@ -2,8 +2,9 @@
 {% block titulo %}Conciliação: lote {{ c.lote_a.id }} e lote {{ c.lote_b.id }}{% endblock %}
 {% block corpo %}
 {% set parados = c.barras | rejectattr("valor") | rejectattr("chaves") | rejectattr("nome", "equalto", "não explicado") | map(attribute="nome") | list %}
-<h1>{% if c.diferenca %}{{ c.diferenca | sinal }} entre as duas entregas{% else %}As duas entregas têm o mesmo total{% endif %}</h1>
+<h1>{% if c.diferenca %}{{ c.diferenca | sinal }} entre os dois envios{% else %}Os dois envios têm o mesmo total{% endif %}</h1>
 <p class="sub">Lote {{ c.lote_a.id }} e lote {{ c.lote_b.id }}, contrato {{ c.lote_a.contrato }}{% if c.periodo %}, só {{ c.periodo | mes }}{% endif %}</p>
+<p class="sub">Compara o que veio em cada arquivo. No total gravado, linha que faltou no segundo continua contando até alguém decidir.</p>
 {% macro ponta(lote, total) %}<tr role="row" class="total"><td role="cell" class="motivo">Lote {{ lote.id }}<small>{{ lote.arquivo }}{% if lote.quarentena %}, com {{ lote.quarentena | milhar }} em quarentena, fora deste total{% endif %}</small></td><td role="cell"></td><td role="cell" class="n">{{ total | reais }}</td><td role="cell"></td></tr>{% endmacro %}
 <div class="rola folha" tabindex="0" role="region" aria-label="Cascata da diferença"><table class="cascata empilha" role="table">
 <thead role="rowgroup"><tr role="row"><th role="columnheader">Motivo</th><th role="columnheader" class="n">Chaves</th><th role="columnheader" class="n">Efeito</th><th role="columnheader" class="plot">Caminho entre os dois totais</th></tr></thead>

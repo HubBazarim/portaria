@@ -17,7 +17,7 @@ CATEGORIAS = {
     "em quarentena": "veio nos dois lotes, mas em um deles está em quarentena",
     "duplicidade": "mesma linha repetida mais ou menos vezes",
     "valor alterado": "mesma chave, valor diferente",
-    "fora da janela": "a data entrou ou saiu do período comparado",
+    "fora do mês comparado": "a data entrou ou saiu do período comparado",
 }
 LinhaValor = tuple[object, int, str]  # (chave, centavos, mês)
 
@@ -126,7 +126,7 @@ def classificar(
             no_valor = sum(v for v, _ in depois) - sum(v for v, _ in antes)
             repetiu = _so_repeticao([v for v, _ in antes], [v for v, _ in depois])
             somar("duplicidade" if repetiu else "valor alterado", chave, no_valor, contar=repetiu)
-            somar("fora da janela", chave, na_janela - no_valor)
+            somar("fora do mês comparado", chave, na_janela - no_valor)
     return passos
 
 

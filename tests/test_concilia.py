@@ -50,8 +50,13 @@ def test_lote_igual_a_si_mesmo_nao_tem_diferenca(a):
         ([("k", 500, "10")], [("k", 450, "10")], None, {"valor alterado": -50}),
         ([("k", 500, "10")], [("k", 500, "10"), ("k", 1, "10")], None, {"valor alterado": 1}),
         ([("k", 500, "10")], [("k", 500, "11")], None, {}),
-        ([("k", 500, "10")], [("k", 500, "11")], "10", {"fora da janela": -500}),
-        ([("k", 500, "10")], [("k", 450, "11")], "10", {"valor alterado": -50, "fora da janela": -450}),
+        ([("k", 500, "10")], [("k", 500, "11")], "10", {"fora do mês comparado": -500}),
+        (
+            [("k", 500, "10")],
+            [("k", 450, "11")],
+            "10",
+            {"valor alterado": -50, "fora do mês comparado": -450},
+        ),
         ([("k", 500, "11")], [("k", 900, "11")], "10", {}),
     ],
 )
@@ -98,7 +103,7 @@ def test_cascata_completa_com_centavos_no_banco(banco, vendas, enviar):
         "em quarentena": 0,
         "duplicidade": 1010,
         "valor alterado": 1,
-        "fora da janela": -555,
+        "fora do mês comparado": -555,
     }
     assert r.nao_explicado == 0
     assert r.total_b - r.total_a == r.diferenca == 100_000_462

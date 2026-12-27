@@ -69,9 +69,14 @@ arquivos só com novidades usa `politica: { linha_ausente: ignorar }`. Não há 
 não tem como comparar: a visão mostra a soma de todos os lotes. Venda que faltou e voltou em um envio mais novo não
 espera mais decisão.
 
+**Responder que não foi cancelada** (v1.8). Antes só dava para retirar, e a pergunta ficava aberta para sempre. Agora
+"manter no total" encerra a pergunta, inclusive nos próximos envios em que a linha continue faltando.
+
 **Chave que se repete** (`chave_repetida: avisar`). Aqui não há como manter a linha que faltou: sem identidade própria,
-não dá para saber qual das parcelas sumiu. O envio novo troca todas as linhas da chave, e quando vêm menos do que antes a
-Portaria avisa, com quantidade e valor de antes e de agora.
+não dá para saber qual das parcelas sumiu. O envio novo troca todas as linhas da chave **no mês que veio**, e quando vêm
+menos do que antes a Portaria avisa, com quantidade e valor de antes e de agora. Até a v1.7 a troca olhava só a chave: a
+parcela de novembro apagava a de outubro, sem aviso. Na primeira carga depois de atualizar, as linhas que tinham sumido
+voltam, e a Portaria diz quantas são. Se uma parcela muda de mês, a do mês antigo só é perguntada quando esse mês vem.
 
 **Processar de novo um arquivo que já entrou.** O mesmo arquivo não entra duas vezes, com duas exceções em que a recusa
 esconderia algo: um envio mais novo passou por cima dele, ou o contrato mudou de versão. A Portaria avisa, e só
@@ -144,9 +149,27 @@ proporção entre aceitas e quarentena, sempre com os números escritos ao lado.
 a letra dos títulos é a Bahnschrift, do Windows, com substitutas nos outros sistemas. A conferência não guarda o
 arquivo; por isso a página o pede de novo na hora de gravar.
 
-## D24 · Contrato não muda de chave, de valor nem de período com dados gravados — corrigida em 27/12/2026
+## D24 · Contrato não muda o total do que já está gravado — corrigida em 27/12/2026
 Até a v1.6, pôr uma coluna nova na chave fazia as linhas antigas sumirem do total, e tirar a chave fazia o contrário:
-somava todos os envios. A tela dizia "tudo certo". Agora a carga é recusada, com saída 3, e nada é gravado.
+somava todos os envios. A tela dizia "tudo certo". A v1.7 recusava parte dos casos. Na v1.8 a regra em uso fica guardada na
+tabela `base_total` (chave, valor, período, tipos e troca por mês), e toda carga, fechamento ou retirada é comparada com ela.
+
+| Mudança, com dados gravados | O que acontece |
+|---|---|
+| Chave | recusada |
+| Tipo de uma coluna que já tem dados | recusada: texto "05/10/2026" lido como data virava 10 de maio no PostgreSQL |
+| Coluna de valor ou de período | recusada se alguma linha que está valendo mudaria de valor ou de mês |
+| Deixar de declarar valor ou período | recusada: o alerta de mês fechado sumiria |
+| Política de chave repetida | recusada se há chave gravada em mais de um mês |
+| Título novo em `apelidos`, coluna nova, limites, ordem da chave | aceita |
+
+A recusa sai com o código 3, antes de validar o arquivo, e nada é gravado.
+
+**O que continua recusado de propósito.** Reenviar tudo com uma coluna `liquido` diferente e só então torná-la o valor. O
+total dos meses antigos passaria do bruto para o líquido, e é isso que a regra impede.
+
+**Bancos antigos.** Sem `base_total`, vale a regra que explica os números do último lote: o contrato que funcionava ontem
+continua funcionando. Se a chave foi trocada até a v1.6 e deixou linhas de fora, a Portaria avisa e aceita a volta.
 
 **Por que recusar, e não perguntar.** Aceitar exigiria reprocessar os arquivos antigos com a regra nova, e a Portaria não
 guarda os arquivos. Outro nome de contrato deixa os dois totais inteiros, lado a lado. Quando só o título mudou no

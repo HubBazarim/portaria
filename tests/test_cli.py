@@ -177,8 +177,8 @@ def test_falta_no_reenvio_pela_linha_de_comando(pasta, samples, capsys):
     )
     codigo, texto = rodar(capsys, "ausentes", "2", "--retirar")
     assert (codigo, "3 retiradas do total" in texto) == (0, True)
-    assert "Foram retiradas" in (pasta / "data/devolutivas/lote_00002.txt").read_text(encoding="utf-8")
-    assert "3 devolvidas ao total" in rodar(capsys, "ausentes", "2", "--devolver")[1]
+    assert "tudo certo" in (pasta / "data/devolutivas/lote_00002.txt").read_text(encoding="utf-8")
+    assert "3 confirmadas no total" in rodar(capsys, "ausentes", "2", "--devolver")[1]
     codigo, texto = rodar(capsys, "load", samples / "limpo.csv", "-c", "vendas")
     assert (codigo, "--de-novo" in texto) == (0, True)
     assert "lote 3" in rodar(capsys, "load", samples / "limpo.csv", "-c", "vendas", "--de-novo")[1]

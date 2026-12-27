@@ -115,3 +115,21 @@ A mesma revisão conferiu a v1.5 e achou 1 problema grave, 5 médios e 9 leves. 
 - Passagem de um banco da v1.4 no PostgreSQL: o usuário só de leitura e uma visão montada em cima continuaram funcionando.
 - Tempo medido de novo: CSV 4,9 s e XLSX 19,1 s para 100 mil linhas. Clientes: os números da tabela do README não mudaram.
 - Não testado: CI no GitHub e `docker compose` com esta versão.
+
+### v1.8: 10 linhas conferidas, textos testados e terceira conferência da revisão
+- **Do arquivo ao banco.** 10 linhas (5 sorteadas, 5 escolhidas por serem difíceis) foram seguidas do arquivo original até o
+  banco, e depois todas as 1.942 linhas aceitas de cinco amostras. Leitura e conversão refeitas sem usar o código da Portaria.
+  Nenhuma diferença, em SQLite e PostgreSQL. Virou teste (`tests/test_do_arquivo_ao_banco.py`), que pega 1 centavo a mais.
+- **Textos.** Três agentes de IA, cada um com um papel (quem envia, quem opera, quem é técnico), leram só o que essa pessoa
+  veria. É uma simulação: não substitui pessoas. Mudou: a mensagem para quem enviou, os botões das linhas que faltaram, o
+  aviso de coluna com outro título e o README.
+- **Revisão da v1.7:** 2 graves, 3 médios e 9 leves, repetidos antes de corrigir.
+  - Graves: a parcela de um mês apagava a do mês anterior; coluna que passava de texto para data invertia dia e mês.
+  - Médios: valor e período ainda mudavam em silêncio se a coluna nova tinha dados; fechamento refeito escondia uma mudança;
+    a recusa barrava contratos legítimos (um dos três casos continua recusado de propósito, ver D24).
+- Achado durante a correção, antes de entregar: contrato com chave repetida e sem coluna de período quebrava a carga, só no
+  PostgreSQL. Tem teste nos dois bancos.
+- Os roteiros da revisão rodaram de novo nos dois bancos, com o mesmo resultado, e bancos criados pela v1.5 seguem abrindo.
+- 561 testes passam em SQLite e PostgreSQL. Tempo: CSV 4,7 s e XLSX 18,5 s para 100 mil linhas.
+- 33 testes falham no código da v1.7 (medido em SQLite). Parte deles por frase que mudou ou por tabela que não existia lá.
+- Não testado: CI no GitHub e `docker compose` com esta versão, Firefox e Safari.

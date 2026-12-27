@@ -120,7 +120,10 @@ def test_mensagem_pergunta_se_a_mudanca_foi_intencional(banco, vendas, enviar):
     fechar(banco, vendas, "2026-11")
     r = enviar(linha("1", "1.000,00"))
     texto = devolutiva.mensagem(r.devolutiva)
-    assert "2026-11 já estava fechado e este arquivo mudou o total de R$ 1.234,56 para R$ 1.000,00" in texto
+    assert (
+        "Novembro de 2026 já estava fechado. Com este arquivo, o total passou de R$ 1.234,56 para R$ 1.000,00"
+        in texto
+    )
     assert "vendedor: Ana" in devolutiva.relatorio_html(r.devolutiva)
 
 
@@ -128,5 +131,19 @@ def test_troca_de_vendedor_em_mes_fechado_e_perguntada_a_quem_enviou(banco, vend
     enviar(linha("1"), linha("2", vendedor="Bia"))
     fechar(banco, vendas, "2026-11")
     texto = devolutiva.mensagem(enviar(linha("1", vendedor="Bia"), linha("2", vendedor="Bia")).devolutiva)
-    assert "com um ponto a confirmar" in texto.splitlines()[0]
+    assert "com 1 ponto a confirmar" in texto.splitlines()[0]
     assert "O total é o mesmo, mas a divisão mudou: vendedor=Ana de R$ 10,00 para R$ 0,00;" in texto
+
+
+def test_fechamento_refeito_recomeca_a_conta_do_alerta(banco, vendas, enviar):
+    """Sem isto, devolver a venda depois de refazer o fechamento parecia uma mudança desfeita."""
+    from portaria.cartorio.ausencias import decidir
+
+    enviar(linha("1"), linha("2", "77,00"))
+    fechar(banco, vendas, "2026-11")
+    enviar(linha("1", "10,00", vendedor="Bia"))
+    decidir(banco, vendas, 2, retirar=True)
+    fechar(banco, vendas, "2026-11", refazer=True)
+    decidir(banco, vendas, 2, retirar=False)
+    (a,) = [x for x in devolutiva.do_banco(banco, 2).totais_alterados if x["metrica"] == "soma_centavos"]
+    assert (a["fechado"], a["antes"], a["depois"]) == (1000, 1000, 8700)

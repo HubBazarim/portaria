@@ -98,7 +98,7 @@ def test_contrato_novo_ganha_coluna_e_mudanca_de_tipo_e_recusada(banco):
     carregar(banco, validar_conteudo(b"id;uf\n2;SP\n", "a.csv", v2))
     linhas = banco.consultar("SELECT id, uf FROM atual_x ORDER BY id")
     assert [(x["id"], x["uf"]) for x in linhas] == [("1", None), ("2", "SP")]
-    with pytest.raises(ErroBanco, match="outro tipo"):
+    with pytest.raises(ErroBanco, match="era do tipo texto e agora é inteiro"):
         carregar(banco, validar_conteudo(b"id;uf\n3;1\n", "a.csv", v3))
     assert contar(banco, "lote") == 2
 

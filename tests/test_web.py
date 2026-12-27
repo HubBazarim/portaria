@@ -132,3 +132,15 @@ def test_arquivo_antigo_so_volta_a_valer_se_a_pessoa_marcar(cliente, samples):
         files={"arquivo": ("limpo.csv", (samples / "limpo.csv").read_bytes())},
     )
     assert "lote 3" in r.text and "já tinha entrado" not in r.text
+
+
+def test_formulario_da_propria_pagina_passa_e_origem_escondida_nao(cliente, samples):
+    """Com Referrer-Policy "no-referrer", o navegador manda Origin: null e o envio real era recusado."""
+    assert cliente.get("/").headers["referrer-policy"] == "same-origin"
+    arquivo = {"arquivo": ("limpo.csv", (samples / "limpo.csv").read_bytes())}
+    dados = {"contrato": "vendas", "acao": "conferir"}
+    for origem, codigo in (("http://testserver", 200), ("null", 403), ("http://exemplo.invalid", 403)):
+        host = str(cliente.base_url).removeprefix("http://")
+        origem = origem.replace("testserver", host)
+        r = cliente.post("/enviar", data=dados, files=arquivo, headers={"origin": origem})
+        assert r.status_code == codigo, origem

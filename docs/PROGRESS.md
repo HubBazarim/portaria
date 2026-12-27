@@ -78,3 +78,6 @@ Usuário PostgreSQL só com `SELECT` na visão: o servidor funciona; `dados_*`, 
 ### Depois da v1.4: venda que some no reenvio (D10) e porta ocupada
 - 319 testes passam em SQLite e PostgreSQL. Reenvio de 100 mil linhas com 500 a menos: 1,3 s para gravar.
 - `portaria serve` usa a primeira porta livre a partir de 8000 e mostra o endereço.
+- Corrigido: a página recusava os próprios formulários quando usada em um navegador de verdade (erro 403). O envio pela
+  página estava quebrado desde a Fase 3; os testes não simulavam o cabeçalho que o navegador manda. Agora há teste, e
+  o caminho enviar, gravar e retirar foi feito no navegador.

@@ -24,7 +24,8 @@ _CABECALHOS = {
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
     "base-uri 'none'; frame-ancestors 'none'",
     "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
+    # Com "no-referrer" o navegador manda "Origin: null" nos formulários, e a proteção abaixo os recusaria.
+    "Referrer-Policy": "same-origin",
     "Cache-Control": "no-store",
 }
 

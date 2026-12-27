@@ -124,7 +124,7 @@ python -m venv .venv
 ```
 
 Com Docker, copie `.env.example` para `.env`, preencha `POSTGRES_PASSWORD` e rode `docker compose up`. A página
-abre em http://127.0.0.1:8000.
+abre em http://127.0.0.1:8000 (se a porta estiver ocupada, defina `PORTARIA_PORTA` no `.env`).
 
 > Se o projeto fica em Documentos e o Windows barra a gravação, é o Acesso Controlado a Pastas. Use o Docker
 > ou aponte `PORTARIA_DB` e `PORTARIA_DEVOLUTIVAS` para outra pasta.

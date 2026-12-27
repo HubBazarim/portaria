@@ -103,3 +103,12 @@ def test_mapear_recusa_par_que_nao_existe(pasta, samples, capsys):
     arquivo = samples / "estrutura_quebrada.csv"
     for par in ("dt_venda", "nao_tem=cnpj", "dt_venda=nao_tem"):
         assert rodar(capsys, "mapear", arquivo, "-c", "vendas", "--aceitar", par)[0] == 3
+
+
+def test_fechar_e_alerta_pela_linha_de_comando(pasta, samples, capsys):
+    rodar(capsys, "load", samples / "limpo.csv", "-c", "vendas")
+    codigo, texto = rodar(capsys, "fechar", "vendas", "2026-10")
+    assert (codigo, "2026-10 fechado" in texto) == (0, True)
+    assert rodar(capsys, "fechar", "vendas", "2026-10")[0] == 3
+    codigo, texto = rodar(capsys, "load", samples / "reenvio_alterado.csv", "-c", "vendas")
+    assert (codigo, "ALERTA: 2026-10" in texto, "ALERTA: 2026-12" in texto) == (0, True, False)

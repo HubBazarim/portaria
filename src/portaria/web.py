@@ -7,10 +7,10 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from portaria import config
+from portaria import config, servico
 from portaria.core import devolutiva
 from portaria.core.banco import Banco, ErroBanco
-from portaria.core.carga import carregar, historico
+from portaria.core.carga import historico
 from portaria.core.contrato import ErroContrato, localizar
 from portaria.core.contrato import carregar as abrir_contrato
 from portaria.core.validacao import validar_conteudo
@@ -94,10 +94,7 @@ def criar_app() -> FastAPI:
         if acao == "conferir":
             return relatorio(devolutiva.de_resultado(resultado))
         with Banco(config.banco()) as banco:
-            carga = carregar(banco, resultado)
-            d = devolutiva.do_banco(banco, carga.lote_id)
-        d.reenvio = carga.ja_existia
-        return relatorio(d)
+            return relatorio(servico.receber(banco, resultado).devolutiva)
 
     @app.get("/lotes/{lote_id}")
     def lote(lote_id: int):

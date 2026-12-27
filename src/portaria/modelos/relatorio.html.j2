@@ -16,6 +16,14 @@
 <p><a href="/lotes/{{ d.lote_id }}/mensagem.txt">Mensagem para {{ d.remetente }}</a>
 {% if d.erros or d.estrutura %} · <a href="/lotes/{{ d.lote_id }}/quarentena.csv">Quarentena em CSV</a>{% endif %}</p>
 {% endif %}
+{% if d.alertas %}
+<h2 class="REJEITADO">Mudou um período fechado</h2>
+<p class="sub">Confirme com quem enviou antes de usar estes números.</p>
+<div class="rola" tabindex="0" role="region" aria-label="Períodos fechados que mudaram"><table>
+<thead><tr><th>Período</th><th>Grupo</th><th>Medida</th><th class="n">No fechamento</th><th class="n">Antes</th><th class="n">Depois</th><th class="n">Diferença</th></tr></thead>
+<tbody>{% for a in d.alertas %}<tr><td>{{ a.periodo }}</td><td>{{ a.grupo or "Total" }}</td><td>{{ "valor" if a.metrica == "soma_centavos" else "linhas" }}</td><td class="n">{{ a.fechado | medida(a.metrica) }}</td><td class="n">{{ a.antes | medida(a.metrica) }}</td><td class="n">{{ a.depois | medida(a.metrica) }}</td><td class="n">{{ (a.depois - a.antes) | medida(a.metrica) }}</td></tr>
+{% endfor %}</tbody></table></div>
+{% endif %}
 {% if d.estrutura %}
 <h2>Por que foi recusado</h2>
 <ul>{% for o in d.estrutura %}<li>{{ o.mensagem }}</li>{% endfor %}</ul>

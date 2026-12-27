@@ -37,6 +37,7 @@ class Devolutiva:
     estrutura: list[dict] = field(default_factory=list)
     erros: list[dict] = field(default_factory=list)
     avisos: list[dict] = field(default_factory=list)
+    alertas: list[dict] = field(default_factory=list)
 
     @property
     def titulo(self) -> str:
@@ -95,6 +96,11 @@ def do_banco(banco: Banco, lote_id: int) -> Devolutiva | None:
         estrutura=[o for o in itens["quarentena"] if o["linha"] is None],
         erros=[o for o in itens["quarentena"] if o["linha"] is not None],
         avisos=sorted(itens["aviso"], key=lambda o: (o["linha"] or 0, o["coluna"])),
+        alertas=banco.consultar(
+            "SELECT periodo, grupo, metrica, fechado, antes, depois FROM alerta WHERE lote_id = ? "
+            "ORDER BY periodo, grupo, metrica",
+            (lote_id,),
+        ),
     )
 
 
@@ -104,6 +110,15 @@ def _data_br(iso: str) -> str:
 
 def _milhar(numero: int) -> str:
     return f"{numero:,}".replace(",", ".")
+
+
+def reais(centavos: int) -> str:
+    sinal = "-" if centavos < 0 else ""
+    return f"{sinal}R$ {_milhar(abs(centavos) // 100)},{abs(centavos) % 100:02d}"
+
+
+def medida(valor: int, metrica: str) -> str:
+    return reais(valor) if metrica == "soma_centavos" else _milhar(valor)
 
 
 def _plano(texto: str) -> str:
@@ -119,7 +134,7 @@ def ambiente(html: bool) -> Environment:
         trim_blocks=True,
         lstrip_blocks=True,
     )
-    env.filters |= {"data_br": _data_br, "milhar": _milhar, "plano": _plano}
+    env.filters |= {"data_br": _data_br, "milhar": _milhar, "plano": _plano, "reais": reais, "medida": medida}
     return env
 
 

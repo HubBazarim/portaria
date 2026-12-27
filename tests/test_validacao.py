@@ -7,7 +7,13 @@ from hypothesis import strategies as st
 from portaria.core.contrato import Contrato, ErroContrato, carregar, ler_texto
 from portaria.core.validacao import validar_arquivo, validar_conteudo
 
-ARQUIVOS = ["limpo.csv", "erros_de_linha.csv", "estrutura_quebrada.csv", "excel_numerico.xlsx"]
+ARQUIVOS = [
+    "limpo.csv",
+    "erros_de_linha.csv",
+    "estrutura_quebrada.csv",
+    "excel_numerico.xlsx",
+    "reenvio_alterado.csv",
+]
 
 MINIMO = """
 contrato: teste

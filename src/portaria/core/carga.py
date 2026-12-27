@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import PureWindowsPath
+from typing import Protocol
 
 from .banco import Banco, ErroBanco
 from .contrato import DINHEIRO, Contrato
@@ -14,6 +15,14 @@ class Carga:
     lote_id: int
     status: str
     ja_existia: bool = False
+
+
+class Acompanhante(Protocol):
+    """Módulo opcional que participa da mesma transação da carga."""
+
+    def antes(self, banco: Banco) -> None: ...
+
+    def depois(self, banco: Banco, lote_id: int) -> None: ...
 
 
 def tabela(contrato: str) -> str:
@@ -29,7 +38,7 @@ def coluna_fisica(contrato: Contrato, nome: str) -> str:
     return f"{nome}_centavos" if contrato.colunas[nome].tipo in DINHEIRO else nome
 
 
-def carregar(banco: Banco, resultado: Resultado) -> Carga:
+def carregar(banco: Banco, resultado: Resultado, acompanhante: Acompanhante | None = None) -> Carga:
     contrato = resultado.contrato
     with banco.transacao():
         existente = banco.consultar(
@@ -59,8 +68,12 @@ def carregar(banco: Banco, resultado: Resultado) -> Carga:
         _ocorrencias(banco, "quarentena", lote_id, [*graves, *resultado.erros])
         _ocorrencias(banco, "aviso", lote_id, [*leves, *resultado.avisos])
         if resultado.status != "REJEITADO":
+            if acompanhante:
+                acompanhante.antes(banco)
             _preparar_tabela(banco, contrato)
             _linhas(banco, contrato, lote_id, resultado)
+            if acompanhante:
+                acompanhante.depois(banco, lote_id)
     return Carga(lote_id, resultado.status)
 
 

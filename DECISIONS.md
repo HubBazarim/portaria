@@ -58,3 +58,8 @@ assim o modelo nunca roda dentro de uma carga.
 
 ## D13 · `cloud` é o Ollama Cloud — padrão
 Usa o mesmo cliente do modo local, sem dependência nova. Não foi testado de verdade, porque exige conta.
+
+## D14 · Alerta compara o antes e o depois de cada carga — padrão
+O alerta sai quando *aquele* lote mudou o mês fechado, inclusive quando uma venda sai do mês porque a data
+mudou. Ele traz três números: no fechamento, antes e depois. Carregar um arquivo que não mexe no mês
+fechado não repete alerta antigo. Refazer um fechamento guarda o anterior.

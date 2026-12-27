@@ -30,6 +30,18 @@ O que corrigir:
 O mesmo arquivo enviado duas vezes entra uma só, e uma queda no meio da carga não deixa nada pela metade
 (`python -m pytest tests/test_carga.py -q`).
 
+### O mês fechado que muda sem aviso (v1.1)
+
+`portaria fechar vendas 2026-10` fotografa os números de outubro. Se um reenvio mexer neles, a Portaria avisa
+quem opera e pergunta a quem enviou:
+
+```
+ALERTA: 2026-10 estava fechado e mudou. Total: R$ 1.154.488,66 -> R$ 1.154.365,21
+```
+
+Mês aberto não gera alerta. Para ver acontecer: `load samples/limpo.csv`, `fechar vendas 2026-10` e
+`load samples/reenvio_alterado.csv`, sempre com `-c vendas` no `load`.
+
 ## Limites
 
 - As amostras são sintéticas. Os resultados mostram que as regras funcionam, não com que frequência esses
@@ -64,6 +76,7 @@ abre em http://127.0.0.1:8000.
 | `portaria load arq.csv -c vendas` | confere, grava e escreve a devolutiva |
 | `portaria mapear arq.csv -c vendas` | sugere o de-para quando o título de uma coluna mudou |
 | `portaria historico vendas` | lotes recebidos |
+| `portaria fechar vendas 2026-10` | fotografa o mês; mudança depois disso gera alerta |
 | `portaria serve` | página local |
 
 Saída: `0` tudo aceito · `1` há quarentena · `2` lote rejeitado · `3` erro de uso.

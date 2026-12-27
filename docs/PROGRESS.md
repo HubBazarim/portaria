@@ -7,7 +7,7 @@
 | 2 | Contrato, validação e quarentena | pronta |
 | 3 | Carga, devolutiva e web | pronta |
 | 4 | De-para assistido, v1.0 | pronta |
-| 5 | v1.1 Cartório | |
+| 5 | v1.1 Cartório | pronta |
 | 6 | v1.2 Conciliação | |
 | 7 | v1.3 Chaves | |
 | 8 | v1.4 Cortina | |
@@ -46,3 +46,7 @@ saudáveis; enviar o mesmo arquivo duas vezes pela página manteve um lote só.
 `python -m pytest -q -n auto` → 177 passed, 11 skipped. `python scripts/avaliar_depara.py` com qwen3 4B: 21 de 21
 títulos certos, mas 6 de 8 armadilhas ligadas por engano; com llama3.1 8B: 20 de 21 e 8 de 8. Conclusão: o
 modelo ajuda a achar, e não pode decidir. O modo `cloud` (Ollama Cloud) só foi testado com um dublê: exige conta e chave.
+
+### Fase 5 (v1.1)
+`python -m pytest -q -n auto` com `PORTARIA_TEST_PG` → 208 passed (SQLite e PostgreSQL). O reenvio de amostra altera uma
+venda de outubro (fechado) e uma de dezembro (aberto): só outubro gera alerta, com período, grupo, antes e depois.

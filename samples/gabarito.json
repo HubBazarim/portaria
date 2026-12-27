@@ -599,5 +599,32 @@
    }
   ],
   "estrutura": []
+ },
+ "reenvio_alterado.csv": {
+  "contrato": "vendas",
+  "status": "ACEITO",
+  "linhas_recebidas": 800,
+  "linhas_em_quarentena": 0,
+  "erros": [],
+  "avisos": [],
+  "estrutura": [],
+  "alteracoes": [
+   {
+    "pedido_id": "000103",
+    "item": "1",
+    "periodo": "2026-10",
+    "vendedor": "Lúcia Farias",
+    "antes": 301041,
+    "depois": 288696
+   },
+   {
+    "pedido_id": "000101",
+    "item": "1",
+    "periodo": "2026-12",
+    "vendedor": "Tereza Antunes",
+    "antes": 231480,
+    "depois": 281480
+   }
+  ]
  }
 }

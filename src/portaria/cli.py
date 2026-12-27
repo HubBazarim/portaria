@@ -7,10 +7,10 @@ from typing import Annotated
 
 import typer
 
-from portaria import config
+from portaria import config, servico
+from portaria.cartorio import registro
 from portaria.core import devolutiva, mapeamento, rascunho
 from portaria.core.banco import Banco, ErroBanco
-from portaria.core.carga import carregar as carregar_lote
 from portaria.core.carga import historico as listar_lotes
 from portaria.core.contrato import Contrato, ErroContrato, carregar, ler_texto, localizar, normalizar
 from portaria.core.leitura import ErroLeitura, Planilha, ler_caminho
@@ -79,12 +79,17 @@ def load(arquivo: ArquivoArg, contrato: ContratoOpt) -> None:
     _, c = _abrir(contrato)
     resultado = validar_arquivo(_existe(arquivo), c)
     with Banco(config.banco()) as banco:
-        carga = carregar_lote(banco, resultado)
-        d = devolutiva.do_banco(banco, carga.lote_id)
+        recebido = servico.receber(banco, resultado)
+    carga, d = recebido.carga, recebido.devolutiva
     if carga.ja_existia:
         typer.echo(f"Este arquivo já entrou como lote {carga.lote_id}. Nada foi gravado de novo.")
     else:
         _resumo(resultado, 5)
+        for a in recebido.alertas:
+            antes, depois = (devolutiva.medida(a[k], a["metrica"]) for k in ("antes", "depois"))
+            typer.echo(
+                f"ALERTA: {a['periodo']} estava fechado e mudou. {a['grupo'] or 'Total'}: {antes} -> {depois}"
+            )
         typer.echo(f"Gravado como lote {carga.lote_id}. Devolutiva:")
         for caminho in devolutiva.salvar(d, config.pasta_devolutivas()):
             typer.echo(f"  {caminho}")
@@ -162,6 +167,21 @@ def historico(
 
 
 @app.command()
+def fechar(
+    contrato: Annotated[str, typer.Argument(help="Nome do contrato.")],
+    periodo: Annotated[str, typer.Argument(help="Mês, como 2027-01.")],
+    refazer: Annotated[bool, typer.Option(help="Troca a fotografia de um mês já fechado.")] = False,
+) -> None:
+    """Fotografa os números do mês. Reenvio que mudar o mês fechado gera alerta."""
+    _, c = _abrir(contrato)
+    with Banco(config.banco()) as banco:
+        numeros = registro.fechar(banco, c, periodo, refazer=refazer)
+    soma = numeros.get(("", "soma_centavos"))
+    total = f", {devolutiva.reais(soma)}" if soma is not None else ""
+    typer.echo(f"{periodo} fechado: {numeros['', 'linhas']} linhas{total}.")
+
+
+@app.command()
 def serve(porta: Annotated[int, typer.Option(help="Porta local.")] = 8000) -> None:
     """Abre a página de upload em http://127.0.0.1:8000, visível só nesta máquina."""
     import uvicorn
@@ -201,7 +221,7 @@ def main(argumentos: Sequence[str] | None = None) -> None:
     except erro_do_typer as erro:
         typer.echo(f"Erro de uso: {erro.format_message()}\nVeja: portaria --help", err=True)
         codigo = 3
-    except (ErroUso, ErroContrato, ErroLeitura, ErroBanco) as erro:
+    except (ErroUso, ErroContrato, ErroLeitura, ErroBanco, registro.ErroCartorio) as erro:
         typer.echo(str(erro), err=True)
         codigo = 3
     except typer.Abort:

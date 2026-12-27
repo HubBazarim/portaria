@@ -13,6 +13,13 @@ Recebemos o arquivo {{ d.arquivo }} em {{ d.recebido_em | data_br }}{% if d.lote
   Recebidas:     {{ d.recebidas | milhar }}
   Aceitas:       {{ d.aceitas | milhar }}
   Em quarentena: {{ d.quarentena | milhar }}
+{% for a in d.alertas if not a.grupo %}
+{% if loop.first %}
+
+Confirme, por favor:
+{% endif %}
+  - {{ a.periodo }} já estava fechado e este arquivo mudou {{ "o total" if a.metrica == "soma_centavos" else "o número de linhas" }} de {{ a.antes | medida(a.metrica) }} para {{ a.depois | medida(a.metrica) }}. Foi intencional?
+{% endfor %}
 {% if d.estrutura %}
 
 Por que o arquivo foi recusado:

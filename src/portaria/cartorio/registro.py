@@ -1,0 +1,132 @@
+"""Cartório: o que cada lote trouxe, por período e grupo, e o que mudou em período fechado."""
+
+import re
+from datetime import datetime
+
+from portaria.core.banco import Banco
+from portaria.core.carga import coluna_fisica, tabela, visao
+from portaria.core.contrato import Contrato
+
+Numeros = dict[tuple[str, str], int]  # (grupo, métrica) -> valor
+
+
+class ErroCartorio(Exception):
+    """Fechamento que não faz sentido. A mensagem diz por quê."""
+
+
+class Vigia:
+    """Acompanha uma carga por dentro da transação: fotografa antes, registra e compara depois."""
+
+    def __init__(self, contrato: Contrato):
+        self.contrato = contrato
+        self._antes: dict[str, Numeros] = {}
+
+    def antes(self, banco: Banco) -> None:
+        self._antes = {p: _estado(banco, self.contrato, p) for p in _fechados(banco, self.contrato)}
+
+    def depois(self, banco: Banco, lote_id: int) -> None:
+        _registrar(banco, self.contrato, lote_id)
+        for periodo, (fechamento_id, antes) in {
+            p: (i, self._antes[p]) for p, i in _fechados(banco, self.contrato).items()
+        }.items():
+            depois = _estado(banco, self.contrato, periodo)
+            fechado = _do_fechamento(banco, fechamento_id)
+            mudou = [c for c in sorted(antes.keys() | depois.keys()) if antes.get(c, 0) != depois.get(c, 0)]
+            banco.varios(
+                "INSERT INTO alerta (lote_id, periodo, grupo, metrica, fechado, antes, depois) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [(lote_id, periodo, *c, fechado.get(c, 0), antes.get(c, 0), depois.get(c, 0)) for c in mudou],
+            )
+
+
+def fechar(banco: Banco, contrato: Contrato, periodo: str, *, refazer: bool = False) -> Numeros:
+    """Guarda a fotografia do período. Refazer troca a fotografia e mantém a antiga no histórico."""
+    if not contrato.periodo:
+        raise ErroCartorio(f"O contrato {contrato.contrato} não declara periodo, então não há o que fechar.")
+    if not re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", periodo):
+        raise ErroCartorio(f"Período '{periodo}' inválido. Use AAAA-MM, como 2027-01.")
+    with banco.transacao():
+        existe = banco.colunas(visao(contrato.contrato))
+        numeros = _estado(banco, contrato, periodo) if existe else {}
+        if not numeros:
+            raise ErroCartorio(f"Nenhuma linha de {contrato.contrato} em {periodo}. Confira o período.")
+        if periodo in _fechados(banco, contrato) and not refazer:
+            raise ErroCartorio(f"{periodo} já está fechado. Para trocar a fotografia, use --refazer.")
+        banco.executar(
+            "UPDATE fechamento SET ativo = 0 WHERE contrato = ? AND periodo = ?", (contrato.contrato, periodo)
+        )
+        fechamento_id = banco.executar(
+            "INSERT INTO fechamento (contrato, periodo, fechado_em, ativo) VALUES (?, ?, ?, 1) RETURNING id",
+            (contrato.contrato, periodo, datetime.now().astimezone().isoformat(timespec="seconds")),
+        ).fetchone()["id"]
+        banco.varios(
+            "INSERT INTO fechamento_valor (fechamento_id, grupo, metrica, valor) VALUES (?, ?, ?, ?)",
+            [(fechamento_id, *chave, valor) for chave, valor in numeros.items()],
+        )
+    return numeros
+
+
+def _fechados(banco: Banco, contrato: Contrato) -> dict[str, int]:
+    linhas = banco.consultar(
+        "SELECT periodo, id FROM fechamento WHERE contrato = ? AND ativo = 1 ORDER BY periodo",
+        (contrato.contrato,),
+    )
+    return {x["periodo"]: x["id"] for x in linhas}
+
+
+def _do_fechamento(banco: Banco, fechamento_id: int) -> Numeros:
+    linhas = banco.consultar(
+        "SELECT grupo, metrica, valor FROM fechamento_valor WHERE fechamento_id = ?", (fechamento_id,)
+    )
+    return {(x["grupo"], x["metrica"]): x["valor"] for x in linhas}
+
+
+def _registrar(banco: Banco, contrato: Contrato, lote_id: int) -> None:
+    for periodo, numeros in _somar(
+        banco, contrato, tabela(contrato.contrato), "_lote_id = ?", (lote_id,)
+    ).items():
+        banco.varios(
+            "INSERT INTO registro_lote (lote_id, periodo, grupo, metrica, valor) VALUES (?, ?, ?, ?, ?)",
+            [(lote_id, periodo, *chave, valor) for chave, valor in numeros.items()],
+        )
+
+
+def _estado(banco: Banco, contrato: Contrato, periodo: str) -> Numeros:
+    """Números de um período na visão atual, já com reenvios resolvidos."""
+    origem = visao(contrato.contrato)
+    return _somar(banco, contrato, origem, f"{_mes(banco, contrato, origem)} = ?", (periodo,)).get(
+        periodo, {}
+    )
+
+
+def _mes(banco: Banco, contrato: Contrato, origem: str) -> str:
+    if not contrato.periodo:
+        return "''"
+    coluna = f'"{contrato.periodo.coluna}"'
+    # Na visão do PostgreSQL a data já é DATE; nas tabelas e no SQLite é texto ISO.
+    mes = (
+        f"to_char({coluna}, 'YYYY-MM')"
+        if banco.postgres and origem.startswith("atual_")
+        else f"substr({coluna}, 1, 7)"
+    )
+    return f"COALESCE({mes}, '')"
+
+
+def _somar(banco: Banco, contrato: Contrato, origem: str, filtro: str, valores: tuple) -> dict[str, Numeros]:
+    conciliacao = contrato.conciliacao
+    soma = f'SUM(COALESCE("{coluna_fisica(contrato, conciliacao.valor)}", 0))' if conciliacao else "NULL"
+    mes = _mes(banco, contrato, origem)
+    saida: dict[str, Numeros] = {}
+    for grupo in [None, *(conciliacao.grupos if conciliacao else [])]:
+        rotulo = f"COALESCE(CAST(\"{coluna_fisica(contrato, grupo)}\" AS TEXT), '(vazio)')" if grupo else "''"
+        for x in banco.consultar(
+            f'SELECT {mes} AS periodo, {rotulo} AS grupo, COUNT(*) AS linhas, {soma} AS soma FROM "{origem}" '
+            f"WHERE {filtro} GROUP BY 1, 2 ORDER BY 1, 2",
+            valores,
+        ):
+            nome = f"{grupo}={x['grupo']}" if grupo else ""
+            numeros = saida.setdefault(x["periodo"], {})
+            numeros[nome, "linhas"] = x["linhas"]
+            if x["soma"] is not None:
+                numeros[nome, "soma_centavos"] = int(x["soma"])
+    return saida

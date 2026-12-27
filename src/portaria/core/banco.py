@@ -31,6 +31,27 @@ CREATE TABLE IF NOT EXISTS aviso (
   linha INTEGER, coluna TEXT NOT NULL, regra TEXT NOT NULL, valor TEXT NOT NULL, mensagem TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS aviso_lote ON aviso (lote_id);
+CREATE TABLE IF NOT EXISTS registro_lote (
+  lote_id BIGINT NOT NULL REFERENCES lote (id),
+  periodo TEXT NOT NULL, grupo TEXT NOT NULL, metrica TEXT NOT NULL, valor BIGINT NOT NULL,
+  PRIMARY KEY (lote_id, periodo, grupo, metrica)
+);
+CREATE TABLE IF NOT EXISTS fechamento (
+  id {id},
+  contrato TEXT NOT NULL, periodo TEXT NOT NULL, fechado_em TEXT NOT NULL, ativo INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS fechamento_um_ativo ON fechamento (contrato, periodo) WHERE ativo = 1;
+CREATE TABLE IF NOT EXISTS fechamento_valor (
+  fechamento_id BIGINT NOT NULL REFERENCES fechamento (id),
+  grupo TEXT NOT NULL, metrica TEXT NOT NULL, valor BIGINT NOT NULL,
+  PRIMARY KEY (fechamento_id, grupo, metrica)
+);
+CREATE TABLE IF NOT EXISTS alerta (
+  lote_id BIGINT NOT NULL REFERENCES lote (id),
+  periodo TEXT NOT NULL, grupo TEXT NOT NULL, metrica TEXT NOT NULL,
+  fechado BIGINT NOT NULL, antes BIGINT NOT NULL, depois BIGINT NOT NULL,
+  PRIMARY KEY (lote_id, periodo, grupo, metrica)
+);
 CREATE TABLE IF NOT EXISTS visao (nome TEXT PRIMARY KEY, definicao TEXT NOT NULL);
 """
 

@@ -203,6 +203,26 @@ def _estrutura_quebrada(vendas: list[dict]) -> tuple[bytes, dict]:
     )
 
 
+def _reenvio(vendas: list[dict]) -> tuple[bytes, dict]:
+    """O arquivo limpo de novo, com uma venda de outubro e uma de dezembro alteradas sem aviso."""
+    novas, alteracoes = [dict(v) for v in vendas], []
+    for periodo, diferenca in (("2026-10", -12_345), ("2026-12", 50_000)):
+        v = next(v for v in novas if v["data_venda"].strftime("%Y-%m") == periodo and v["valor"] > 20_000)
+        antes, v["valor"] = v["valor"], v["valor"] + diferenca
+        alteracoes.append(
+            {
+                "pedido_id": v["pedido_id"],
+                "item": v["item"],
+                "periodo": periodo,
+                "vendedor": v["vendedor"],
+                "antes": antes,
+                "depois": v["valor"],
+            }
+        )
+    ficha = _ficha(len(novas), "ACEITO") | {"alteracoes": alteracoes}
+    return _csv([CABECALHO, *(_texto(v) for v in novas)], ";", "utf-8-sig"), ficha
+
+
 def _excel(vendas: list[dict]) -> tuple[bytes, dict]:
     """Planilha como o Excel costuma entregar: CNPJ, data e valor como números."""
     livro = Workbook()
@@ -256,6 +276,7 @@ def gerar(semente: int = SEMENTE) -> dict[str, bytes]:
     )
     arquivos["estrutura_quebrada.csv"], gabarito["estrutura_quebrada.csv"] = _estrutura_quebrada(vendas[:50])
     arquivos["excel_numerico.xlsx"], gabarito["excel_numerico.xlsx"] = _excel(vendas[:120])
+    arquivos["reenvio_alterado.csv"], gabarito["reenvio_alterado.csv"] = _reenvio(vendas)
     arquivos["gabarito.json"] = (json.dumps(gabarito, ensure_ascii=False, indent=1) + "\n").encode()
     return arquivos
 

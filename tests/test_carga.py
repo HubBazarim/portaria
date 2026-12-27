@@ -203,17 +203,30 @@ def test_banco_criado_por_versao_antiga_ganha_as_colunas_novas(destino, vendas):
         assert carregar(novo, lote(vendas, linha("1")), de_novo=True).lote_id == 3
 
 
-def test_cargas_simultaneas_do_mesmo_arquivo_gravam_uma_vez_e_nenhuma_quebra(destino, vendas):
-    from concurrent.futures import ThreadPoolExecutor
+def test_segunda_carga_no_meio_da_primeira_espera_e_responde_que_ja_entrou(destino, vendas):
+    """No PostgreSQL, a segunda não via a primeira e terminava em erro de chave duplicada."""
+    import threading
 
     Banco(destino).fechar()
-    r = lote(vendas, *(linha(str(i)) for i in range(50)))
+    r, no_meio, cargas = lote(vendas, linha("1")), threading.Event(), {}
 
-    def gravar(_):
+    class Demora:
+        def antes(self, banco):
+            no_meio.set()
+            threading.Event().wait(0.5)  # tempo para a segunda chegar com a primeira ainda aberta
+
+        def depois(self, banco, lote_id): ...
+
+    def gravar(nome, acompanhante=None):
         with Banco(destino) as outro:
-            return carregar(outro, r)
+            cargas[nome] = carregar(outro, r, acompanhante)
 
-    with ThreadPoolExecutor(4) as juntas:
-        cargas = list(juntas.map(gravar, range(4)))
-    assert sorted(c.ja_existia for c in cargas) == [False, True, True, True]
-    assert {c.lote_id for c in cargas} == {1}
+    primeira = threading.Thread(target=gravar, args=("primeira", Demora()))
+    primeira.start()
+    assert no_meio.wait(10)
+    gravar("segunda")
+    primeira.join()
+    assert [(cargas[n].lote_id, cargas[n].ja_existia) for n in ("primeira", "segunda")] == [
+        (1, False),
+        (1, True),
+    ]

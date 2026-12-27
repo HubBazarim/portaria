@@ -1,0 +1,23 @@
+# Progresso
+
+| Fase | Entrega | Situação |
+|---|---|---|
+| 0 | Fundação, amostras e gabarito | pronta |
+| 1 | Leitura segura e regras BR | |
+| 2 | Contrato, validação e quarentena | |
+| 3 | Carga, devolutiva e web | |
+| 4 | De-para assistido, v1.0 | |
+| 5 | v1.1 Cartório | |
+| 6 | v1.2 Conciliação | |
+| 7 | v1.3 Chaves | |
+| 8 | v1.4 Cortina | |
+
+## Só você pode fazer
+- [ ] Fase 0: descrever 2 planilhas reais que já viu (só a estrutura) e conversar com alguém do comercial.
+- [ ] Fase 2: conferir 10 linhas de quarentena à mão.
+- [ ] Fase 4: revisar o README e gravar o vídeo de 60 a 90 segundos.
+- [ ] Publicar no GitHub (nada foi enviado).
+
+## Registro
+### Fase 0
+`python -m pytest -q` → 7 passed. `python -m portaria.amostras samples` gera sempre os mesmos bytes.

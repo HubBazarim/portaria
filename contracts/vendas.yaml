@@ -1,0 +1,17 @@
+contrato: vendas_mensais
+versao: 1
+remetente: time-comercial
+arquivo: { formatos: [csv, xlsx], aba: Vendas, max_mb: 20 }
+chave: [pedido_id, item]
+periodo: { coluna: data_venda }
+colunas:
+  pedido_id:  { tipo: texto, obrigatorio: true }
+  item:       { tipo: inteiro, obrigatorio: true, min: 1 }
+  cnpj:       { tipo: cnpj, obrigatorio: true }
+  data_venda: { tipo: data, formato: "DD/MM/AAAA", obrigatorio: true }
+  valor:      { tipo: dinheiro_br, obrigatorio: true, min: 0 }
+  vendedor:   { tipo: texto, apelidos: ["representante"] }
+politica:
+  max_quarentena_pct: 5      # acima disso, rejeita o lote inteiro
+  coluna_extra: avisar       # avisar | rejeitar
+conciliacao: { valor: valor, grupos: [vendedor] }

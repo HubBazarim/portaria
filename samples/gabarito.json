@@ -1,0 +1,603 @@
+{
+ "limpo.csv": {
+  "contrato": "vendas",
+  "status": "ACEITO",
+  "linhas_recebidas": 800,
+  "linhas_em_quarentena": 0,
+  "erros": [],
+  "avisos": [],
+  "estrutura": []
+ },
+ "erros_de_linha.csv": {
+  "contrato": "vendas",
+  "status": "COM_QUARENTENA",
+  "linhas_recebidas": 802,
+  "linhas_em_quarentena": 28,
+  "erros": [
+   {
+    "linha": 3,
+    "coluna": "cnpj",
+    "regra": "obrigatorio_vazio"
+   },
+   {
+    "linha": 16,
+    "coluna": "item",
+    "regra": "abaixo_do_minimo"
+   },
+   {
+    "linha": 49,
+    "coluna": "vendedor",
+    "regra": "erro_excel"
+   },
+   {
+    "linha": 62,
+    "coluna": "valor",
+    "regra": "erro_excel"
+   },
+   {
+    "linha": 65,
+    "coluna": "valor",
+    "regra": "obrigatorio_vazio"
+   },
+   {
+    "linha": 68,
+    "coluna": "cnpj",
+    "regra": "cnpj_invalido"
+   },
+   {
+    "linha": 130,
+    "coluna": "data_venda",
+    "regra": "data_invalida"
+   },
+   {
+    "linha": 131,
+    "coluna": "cnpj",
+    "regra": "cnpj_notacao_cientifica"
+   },
+   {
+    "linha": 188,
+    "coluna": "valor",
+    "regra": "dinheiro_formato"
+   },
+   {
+    "linha": 239,
+    "coluna": "cnpj",
+    "regra": "cnpj_invalido"
+   },
+   {
+    "linha": 287,
+    "coluna": "cnpj",
+    "regra": "cnpj_invalido"
+   },
+   {
+    "linha": 321,
+    "coluna": "cnpj",
+    "regra": "cnpj_formato"
+   },
+   {
+    "linha": 400,
+    "coluna": "data_venda",
+    "regra": "data_invalida"
+   },
+   {
+    "linha": 423,
+    "coluna": "item",
+    "regra": "inteiro_invalido"
+   },
+   {
+    "linha": 486,
+    "coluna": "pedido_id+item",
+    "regra": "chave_conflitante"
+   },
+   {
+    "linha": 489,
+    "coluna": "item",
+    "regra": "inteiro_invalido"
+   },
+   {
+    "linha": 517,
+    "coluna": "cnpj",
+    "regra": "cnpj_formato"
+   },
+   {
+    "linha": 529,
+    "coluna": "valor",
+    "regra": "dinheiro_formato"
+   },
+   {
+    "linha": 541,
+    "coluna": "data_venda",
+    "regra": "obrigatorio_vazio"
+   },
+   {
+    "linha": 577,
+    "coluna": "",
+    "regra": "colunas_a_menos"
+   },
+   {
+    "linha": 604,
+    "coluna": "data_venda",
+    "regra": "data_invalida"
+   },
+   {
+    "linha": 604,
+    "coluna": "valor",
+    "regra": "dinheiro_formato"
+   },
+   {
+    "linha": 616,
+    "coluna": "valor",
+    "regra": "abaixo_do_minimo"
+   },
+   {
+    "linha": 693,
+    "coluna": "pedido_id",
+    "regra": "obrigatorio_vazio"
+   },
+   {
+    "linha": 700,
+    "coluna": "valor",
+    "regra": "dinheiro_formato"
+   },
+   {
+    "linha": 746,
+    "coluna": "data_venda",
+    "regra": "data_invalida"
+   },
+   {
+    "linha": 768,
+    "coluna": "",
+    "regra": "colunas_a_mais"
+   },
+   {
+    "linha": 802,
+    "coluna": "pedido_id+item",
+    "regra": "linha_repetida"
+   },
+   {
+    "linha": 803,
+    "coluna": "pedido_id+item",
+    "regra": "chave_conflitante"
+   }
+  ],
+  "avisos": [
+   {
+    "linha": 362,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 418,
+    "coluna": "cnpj",
+    "regra": "cnpj_minusculas"
+   },
+   {
+    "linha": 593,
+    "coluna": "vendedor",
+    "regra": "espacos_removidos"
+   }
+  ],
+  "estrutura": []
+ },
+ "estrutura_quebrada.csv": {
+  "contrato": "vendas",
+  "status": "REJEITADO",
+  "linhas_recebidas": 50,
+  "linhas_em_quarentena": 0,
+  "erros": [],
+  "avisos": [],
+  "estrutura": [
+   {
+    "coluna": "CNPJ do Cliente",
+    "regra": "coluna_extra"
+   },
+   {
+    "coluna": "dt_venda",
+    "regra": "coluna_extra"
+   },
+   {
+    "coluna": "observacao",
+    "regra": "coluna_extra"
+   },
+   {
+    "coluna": "cnpj",
+    "regra": "coluna_faltando"
+   },
+   {
+    "coluna": "data_venda",
+    "regra": "coluna_faltando"
+   }
+  ]
+ },
+ "excel_numerico.xlsx": {
+  "contrato": "vendas",
+  "status": "COM_QUARENTENA",
+  "linhas_recebidas": 120,
+  "linhas_em_quarentena": 2,
+  "erros": [
+   {
+    "linha": 42,
+    "coluna": "data_venda",
+    "regra": "data_invalida"
+   },
+   {
+    "linha": 82,
+    "coluna": "valor",
+    "regra": "dinheiro_formato"
+   }
+  ],
+  "avisos": [
+   {
+    "linha": 4,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 5,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 6,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 7,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 11,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 12,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 13,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 15,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 16,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 17,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 18,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 19,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 20,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 21,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 22,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 23,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 24,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 25,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 26,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 30,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 31,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 32,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 35,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 36,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 37,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 42,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 43,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 44,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 45,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 51,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 52,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 53,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 54,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 55,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 56,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 57,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 58,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 59,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 60,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 61,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 62,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 63,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 74,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 75,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 76,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 80,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 81,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 82,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 83,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 84,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 85,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 86,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 87,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 88,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 89,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 90,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 91,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 96,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 97,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 98,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 101,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 104,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 105,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 106,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 110,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 111,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 112,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 115,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 116,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 117,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 118,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 119,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 120,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   },
+   {
+    "linha": 121,
+    "coluna": "cnpj",
+    "regra": "cnpj_zeros_completados"
+   }
+  ],
+  "estrutura": []
+ }
+}

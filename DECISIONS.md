@@ -33,3 +33,12 @@ essas posições, a leitura registra `cp1252`; nos demais casos continua `latin-
 ## D07 · Fórmula sem resultado salvo recusa o arquivo — padrão
 Com `data_only=True`, uma fórmula nunca calculada chega vazia. Em coluna opcional ela sumiria sem
 rastro, então o arquivo é recusado com o endereço da célula.
+
+## D08 · O que acontece com chave repetida no mesmo arquivo — padrão
+Cópia exata: a primeira linha entra e as demais vão para a quarentena. Mesma chave com dados
+diferentes: todas vão, porque não há como saber qual é a certa. `politica.chave_repetida: avisar`
+aceita as repetições com aviso, para negócios em que repetir é legítimo.
+
+## D09 · Conta do lote rejeitado — padrão
+Lote rejeitado tem `aceitas = 0` e todas as linhas em quarentena. Assim `recebidas = aceitas +
+quarentena` vale sempre, e o banco recusa um lote que não feche (CHECK).

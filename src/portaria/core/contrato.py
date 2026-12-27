@@ -1,0 +1,161 @@
+"""Contrato em YAML: o que o arquivo precisa ter para entrar."""
+
+import re
+import unicodedata
+from decimal import Decimal
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from ruamel.yaml import YAML
+from ruamel.yaml.error import YAMLError
+
+from portaria.br.datas import FORMATOS
+
+from .leitura import MAX_LINHAS, MAX_MB
+
+Nome = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,49}$")]
+NUMERICOS = {"inteiro", "dinheiro_br", "dinheiro_ponto"}
+DINHEIRO = {"dinheiro_br", "dinheiro_ponto"}
+
+
+class ErroContrato(Exception):
+    """Contrato ausente ou mal escrito. A mensagem aponta o campo."""
+
+
+class _Modelo(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class Arquivo(_Modelo):
+    formatos: list[Literal["csv", "xlsx"]] = Field(default=["csv", "xlsx"], min_length=1)
+    aba: str | None = None
+    max_mb: float = Field(default=MAX_MB, gt=0, le=200)
+    max_linhas: int = Field(default=MAX_LINHAS, gt=0, le=2_000_000)
+
+
+class Coluna(_Modelo):
+    tipo: Literal["texto", "inteiro", "dinheiro_br", "dinheiro_ponto", "data", "cnpj", "cpf"]
+    obrigatorio: bool = False
+    min: Decimal | None = None
+    max: Decimal | None = None
+    formato: str | None = None
+    valores: list[str] = []
+    apelidos: list[str] = []
+    sensivel: bool | None = None  # sem declarar, só CPF é sensível
+
+    @property
+    def mascarar(self) -> bool:
+        return self.tipo == "cpf" if self.sensivel is None else self.sensivel
+
+    @model_validator(mode="after")
+    def _coerente(self):
+        if (self.min is not None or self.max is not None) and self.tipo not in NUMERICOS:
+            raise ValueError(f"min e max só valem para número, não para {self.tipo}")
+        if self.tipo == "data" and self.formato not in FORMATOS:
+            raise ValueError(f"declare o formato da data: {', '.join(FORMATOS)}")
+        if self.tipo != "data" and self.formato is not None:
+            raise ValueError("formato só vale para data")
+        if self.valores and self.tipo != "texto":
+            raise ValueError("valores só vale para texto")
+        return self
+
+
+class Periodo(_Modelo):
+    coluna: str
+
+
+class Politica(_Modelo):
+    max_quarentena_pct: float = Field(default=5, ge=0, le=100)
+    coluna_extra: Literal["avisar", "rejeitar"] = "avisar"
+    chave_repetida: Literal["quarentena", "avisar"] = "quarentena"
+
+
+class Conciliacao(_Modelo):
+    valor: str
+    grupos: list[str] = []
+
+
+class Contrato(_Modelo):
+    contrato: Nome
+    versao: int = Field(ge=1)
+    remetente: str
+    arquivo: Arquivo = Arquivo()
+    chave: list[str] = []
+    periodo: Periodo | None = None
+    colunas: dict[Nome, Coluna] = Field(min_length=1)
+    politica: Politica = Politica()
+    conciliacao: Conciliacao | None = None
+
+    @model_validator(mode="after")
+    def _referencias(self):
+        for nome in self.chave:
+            if not self._coluna(nome, "chave").obrigatorio:
+                raise ValueError(f"a coluna '{nome}' faz parte da chave e precisa de obrigatorio: true")
+        if self.periodo and self._coluna(self.periodo.coluna, "periodo").tipo != "data":
+            raise ValueError(f"periodo.coluna precisa ser do tipo data, e '{self.periodo.coluna}' não é")
+        if self.conciliacao:
+            if self._coluna(self.conciliacao.valor, "conciliacao").tipo not in DINHEIRO:
+                raise ValueError(
+                    f"conciliacao.valor precisa ser dinheiro, e '{self.conciliacao.valor}' não é"
+                )
+            for grupo in self.conciliacao.grupos:
+                self._coluna(grupo, "conciliacao.grupos")
+        donos: dict[str, str] = {}
+        for nome, coluna in self.colunas.items():
+            for rotulo in {normalizar(r) for r in (nome, *coluna.apelidos)}:
+                if donos.setdefault(rotulo, nome) != nome:
+                    raise ValueError(f"o nome '{rotulo}' serve para duas colunas: {donos[rotulo]} e {nome}")
+        return self
+
+    def _coluna(self, nome: str, onde: str) -> Coluna:
+        if nome not in self.colunas:
+            raise ValueError(f"{onde} cita a coluna '{nome}', que não está em colunas")
+        return self.colunas[nome]
+
+
+def normalizar(texto: str) -> str:
+    """'Preço (R$)' e 'preco_r' são o mesmo nome de coluna."""
+    # NFKD separa o acento da letra; os sinais º e ª viram 'o' e 'a'.
+    sem_acento = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "_", sem_acento.lower()).strip("_")
+
+
+def ler_texto(texto: str, origem: str = "contrato") -> Contrato:
+    try:
+        dados = YAML(typ="safe", pure=True).load(texto)
+    except YAMLError as erro:
+        marca = getattr(erro, "problem_mark", None)
+        onde = f" perto da linha {marca.line + 1}" if marca else ""
+        raise ErroContrato(f"{origem}: o YAML está mal formado{onde}.") from erro
+    if not isinstance(dados, dict):
+        raise ErroContrato(f"{origem}: o YAML está vazio ou não é um contrato.")
+    try:
+        return Contrato.model_validate(dados)
+    except ValidationError as erro:
+        problemas = [
+            f"  {'.'.join(str(p) for p in e['loc'] if p != '[key]') or 'contrato'}: "
+            f"{e['msg'].removeprefix('Value error, ')}"
+            for e in erro.errors()
+        ]
+        raise ErroContrato("\n".join([f"{origem} tem problemas:", *problemas])) from erro
+
+
+def carregar(caminho: Path) -> Contrato:
+    return ler_texto(caminho.read_text(encoding="utf-8"), caminho.name)
+
+
+def localizar(referencia: str, pasta: Path) -> Path:
+    """Acha o contrato pelo nome do arquivo ou pelo campo `contrato`. Nunca aceita caminho."""
+    existentes = sorted(pasta.glob("*.yaml"))
+    for caminho in existentes:
+        if caminho.stem == referencia:
+            return caminho
+    for caminho in existentes:
+        try:
+            if carregar(caminho).contrato == referencia:
+                return caminho
+        except ErroContrato:
+            continue
+    nomes = ", ".join(c.stem for c in existentes) or "nenhum"
+    raise ErroContrato(f"Contrato '{referencia}' não encontrado em {pasta}. Disponíveis: {nomes}.")

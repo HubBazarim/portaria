@@ -4,7 +4,7 @@ from datetime import datetime
 
 from portaria.cartorio.registro import Vigia, expressao_mes
 from portaria.core.banco import Banco
-from portaria.core.carga import coluna_fisica, tabela, visao
+from portaria.core.carga import coluna_fisica, rotulo_chave, tabela, visao
 from portaria.core.contrato import Contrato
 from portaria.core.validacao import Resultado
 
@@ -32,7 +32,8 @@ def anotar(banco: Banco, contrato: Contrato, lote_id: int, resultado: Resultado)
     for x in linhas:
         partes = tuple(str(x[f"k{i}"]) for i in range(len(contrato.chave)))
         if partes not in resultado.chaves_retidas:  # a linha veio, só está em quarentena
-            faltam.append((lote_id, x["_lote_id"], x["_linha"], x["periodo"], " / ".join(partes), x["valor"]))
+            rotulo = rotulo_chave(contrato, partes)
+            faltam.append((lote_id, x["_lote_id"], x["_linha"], x["periodo"], rotulo, x["valor"]))
     banco.varios(
         "INSERT INTO ausencia (lote_id, lote_origem, linha, periodo, chave, valor, retirada) "
         "VALUES (?, ?, ?, ?, ?, ?, 0)",
@@ -45,7 +46,7 @@ def decidir(
 ) -> int:
     """Tira do total, ou devolve, o que faltou no lote. As linhas continuam guardadas. Devolve quantas mudaram."""
     filtro, valores = (" AND periodo = ?", (lote_id, periodo)) if periodo is not None else ("", (lote_id,))
-    with banco.transacao():
+    with banco.transacao(contrato.contrato):
         if not banco.consultar(f"SELECT 1 AS x FROM ausencia WHERE lote_id = ?{filtro} LIMIT 1", valores):
             onde = f" em {periodo}" if periodo else ""
             raise ErroAusencia(f"Nenhuma linha faltou no lote {lote_id}{onde}.")

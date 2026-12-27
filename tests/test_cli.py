@@ -141,6 +141,9 @@ def test_chaves_pela_linha_de_comando(pasta, samples, capsys, monkeypatch):
     ultima = texto.splitlines()[0].split()[1]
     assert rodar(capsys, "chaves", "desfazer", "clientes", ultima)[0] == 0
     assert rodar(capsys, "chaves", "desfazer", "clientes", ultima)[0] == 3
+    recusa = next(x for x in texto.splitlines() if x.startswith("recusa")).split()[1]
+    assert rodar(capsys, "chaves", "reabrir", "clientes", recusa)[0] == 0
+    assert rodar(capsys, "chaves", "reabrir", "clientes", recusa)[0] == 3
     assert rodar(capsys, "chaves", "sugerir", "vendas")[0] == 3
 
 
@@ -179,3 +182,30 @@ def test_falta_no_reenvio_pela_linha_de_comando(pasta, samples, capsys):
     assert "Nenhuma linha faltou" in rodar(capsys, "ausentes", "1")[1]
     assert rodar(capsys, "ausentes", "1", "--retirar")[0] == 3
     assert rodar(capsys, "ausentes", "2", "--retirar", "--devolver")[0] == 3
+
+
+def test_falha_inesperada_sai_com_4_e_nunca_com_1(pasta, samples, capsys, monkeypatch):
+    """1 quer dizer "aceito em parte": uma automação seguiria em frente sem nada gravado."""
+
+    def quebra(*a, **k):
+        raise RuntimeError("não era para acontecer")
+
+    monkeypatch.setattr("portaria.servico.receber", quebra)
+    codigo, texto = rodar(capsys, "load", samples / "limpo.csv", "-c", "vendas")
+    assert (codigo, "Erro inesperado (RuntimeError)" in texto, "Traceback" in texto) == (4, True, False)
+
+
+def test_banco_ocupado_ou_que_nao_e_banco_sai_com_3(pasta, samples, capsys, monkeypatch):
+    import sqlite3
+
+    rodar(capsys, "load", samples / "limpo.csv", "-c", "vendas")
+    conectar = sqlite3.connect
+    monkeypatch.setattr(sqlite3, "connect", lambda *a, **k: conectar(*a, **(k | {"timeout": 0})))
+    outro = conectar(pasta / "teste.db", isolation_level=None)
+    outro.execute("BEGIN IMMEDIATE")
+    codigo, texto = rodar(capsys, "load", samples / "reenvio_alterado.csv", "-c", "vendas")
+    assert (codigo, "ocupado" in texto) == (3, True)
+    outro.close()
+    (pasta / "teste.db").write_bytes(b"isto nao e um banco de dados" * 50)
+    codigo, texto = rodar(capsys, "load", samples / "limpo.csv", "-c", "vendas")
+    assert (codigo, "não é um banco da Portaria" in texto) == (3, True)

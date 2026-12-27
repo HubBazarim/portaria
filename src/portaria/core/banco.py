@@ -2,7 +2,7 @@
 
 import sqlite3
 from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 _ESQUEMA = """
@@ -60,6 +60,9 @@ CREATE TABLE IF NOT EXISTS ausencia (
   retirada INTEGER NOT NULL, decidido_em TEXT,
   PRIMARY KEY (lote_id, lote_origem, linha)
 );
+CREATE TABLE IF NOT EXISTS chave_retida (
+  lote_id BIGINT NOT NULL REFERENCES lote (id), chave TEXT NOT NULL, PRIMARY KEY (lote_id, chave)
+);
 CREATE INDEX IF NOT EXISTS ausencia_linha ON ausencia (lote_origem, linha);
 CREATE TABLE IF NOT EXISTS sugestao (
   id {id},
@@ -73,7 +76,7 @@ CREATE TABLE IF NOT EXISTS de_para (
   decidido_por TEXT NOT NULL, decidido_em TEXT NOT NULL, ativo INTEGER NOT NULL,
   sugestao_id BIGINT REFERENCES sugestao (id)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS de_para_um_ativo ON de_para (contrato, chave_origem) WHERE ativo = 1;
+CREATE UNIQUE INDEX IF NOT EXISTS de_para_par_ativo ON de_para (contrato, chave_origem, chave_mestre) WHERE ativo = 1;
 CREATE TABLE IF NOT EXISTS chave_final (
   contrato TEXT NOT NULL, chave_origem TEXT NOT NULL, chave_mestre TEXT NOT NULL,
   PRIMARY KEY (contrato, chave_origem)
@@ -84,6 +87,12 @@ CREATE TABLE IF NOT EXISTS visao (nome TEXT PRIMARY KEY, definicao TEXT NOT NULL
 
 class ErroBanco(Exception):
     """Banco inacessível ou incompatível com o contrato."""
+
+
+def _caiu(erro: Exception) -> bool:
+    import psycopg
+
+    return isinstance(erro, psycopg.OperationalError)
 
 
 class Banco:
@@ -116,6 +125,22 @@ class Banco:
         if existentes and "repeticao" not in existentes:
             self.executar("ALTER TABLE lote ADD COLUMN repeticao INTEGER NOT NULL DEFAULT 0")
             self.executar("DROP INDEX IF EXISTS lote_sem_repetir")
+        if self._tem_indice(
+            "de_para_um_ativo"
+        ):  # até a v1.4 ficavam as raízes do momento, e não o par decidido
+            self.executar("DROP INDEX de_para_um_ativo")
+            for coluna, original in (("chave_origem", "origem"), ("chave_mestre", "mestre")):
+                self.executar(
+                    f"UPDATE de_para SET {coluna} = (SELECT s.{original} FROM sugestao s "
+                    "WHERE s.id = de_para.sugestao_id) WHERE sugestao_id IS NOT NULL"
+                )
+
+    def _tem_indice(self, nome: str) -> bool:
+        if self.postgres:
+            return self.consultar("SELECT to_regclass(?) IS NOT NULL AS tem", (nome,))[0]["tem"]
+        return bool(
+            self.consultar("SELECT 1 AS x FROM sqlite_master WHERE type = 'index' AND name = ?", (nome,))
+        )
 
     @staticmethod
     def _sqlite(destino: str, somente_leitura: bool):
@@ -129,13 +154,18 @@ class Banco:
                 caminho.parent.mkdir(parents=True, exist_ok=True)
                 con = sqlite3.connect(caminho, isolation_level=None, timeout=15)
                 con.execute("PRAGMA user_version")
-        except (sqlite3.OperationalError, OSError) as erro:
+        except (sqlite3.DatabaseError, OSError) as erro:
+            if "not a database" in str(erro):
+                raise ErroBanco(f"{caminho} não é um banco da Portaria. Confira PORTARIA_DB.") from erro
             raise ErroBanco(
                 f"Não consegui abrir o banco em {caminho}. Se a pasta fica em Documentos, o Acesso Controlado "
                 "a Pastas do Windows pode ter barrado o Python: aponte PORTARIA_DB para outra pasta."
             ) from erro
         con.row_factory = sqlite3.Row
         con.execute("PRAGMA foreign_keys = ON")
+        # Sem isto, "coluna_que_nao_existe" vira texto em vez de erro, e a conta sai errada em silêncio.
+        for opcao in (sqlite3.SQLITE_DBCONFIG_DQS_DML, sqlite3.SQLITE_DBCONFIG_DQS_DDL):
+            con.setconfig(opcao, False)
         return con
 
     @staticmethod
@@ -159,10 +189,34 @@ class Banco:
         return sql.replace("?", "%s") if self.postgres else sql
 
     def executar(self, sql: str, valores: Iterable = ()):
-        return self._con.execute(self._sql(sql), tuple(valores))
+        with self._traduzir():
+            return self._con.execute(self._sql(sql), tuple(valores))
 
     def varios(self, sql: str, linhas: Iterable[tuple]) -> None:
-        self._con.cursor().executemany(self._sql(sql), linhas)
+        with self._traduzir():
+            self._con.cursor().executemany(self._sql(sql), linhas)
+
+    @contextmanager
+    def _traduzir(self) -> Iterator[None]:
+        """Banco ocupado, disco cheio ou conexão perdida viram ErroBanco. Erro de programação segue como está."""
+        try:
+            yield
+        except sqlite3.OperationalError as erro:
+            if "locked" in str(erro) or "busy" in str(erro):
+                raise ErroBanco(
+                    "O banco está ocupado por outro programa. Tente de novo em instantes."
+                ) from erro
+            if "readonly" in str(erro):
+                raise ErroBanco("O banco está aberto só para leitura (read-only).") from erro
+            if any(x in str(erro) for x in ("disk", "unable to open")):
+                raise ErroBanco(
+                    "O banco não conseguiu gravar. Confira o espaço em disco e a permissão."
+                ) from erro
+            raise
+        except Exception as erro:
+            if self.postgres and _caiu(erro):
+                raise ErroBanco("O PostgreSQL interrompeu a operação. Confira se ele está no ar.") from None
+            raise
 
     def consultar(self, sql: str, valores: Iterable = ()) -> list[dict]:
         return [dict(linha) for linha in self.executar(sql, valores).fetchall()]
@@ -180,15 +234,18 @@ class Banco:
         return {linha["name"]: linha["type"].upper() for linha in linhas}
 
     @contextmanager
-    def transacao(self) -> Iterator[None]:
-        """Tudo ou nada."""
-        self._con.execute("BEGIN" if self.postgres else "BEGIN IMMEDIATE")
+    def transacao(self, fila: str = "") -> Iterator[None]:
+        """Tudo ou nada. Com `fila`, uma de cada vez por contrato: o SQLite já é assim, o PostgreSQL não."""
+        self.executar("BEGIN" if self.postgres else "BEGIN IMMEDIATE")
         try:
+            if self.postgres and fila:
+                self.executar("SELECT pg_advisory_xact_lock(hashtext(?))", (fila,))
             yield
         except BaseException:
-            self._con.execute("ROLLBACK")
+            with suppress(Exception):  # a conexão pode ter caído; o erro que importa é o primeiro
+                self._con.execute("ROLLBACK")
             raise
-        self._con.execute("COMMIT")
+        self.executar("COMMIT")
 
     def fechar(self) -> None:
         self._con.close()

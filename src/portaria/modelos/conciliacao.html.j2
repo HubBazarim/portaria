@@ -8,12 +8,12 @@
 <div class="rola" tabindex="0" role="region" aria-label="Cascata da diferença"><table class="cascata">
 <thead><tr><th>Passo</th><th class="n">Chaves</th><th class="n">Efeito</th><th class="plot">Acumulado a partir do lote {{ c.lote_a.id }}</th></tr></thead>
 <tbody>
-<tr class="total"><td>Lote {{ c.lote_a.id }}<small>{{ c.lote_a.arquivo }}</small></td><td></td><td class="n">{{ c.total_a | reais }}</td><td></td></tr>
+<tr class="total"><td>Lote {{ c.lote_a.id }}<small>{{ c.lote_a.arquivo }}{% if c.lote_a.quarentena %} · {{ c.lote_a.quarentena | milhar }} em quarentena, fora deste total{% endif %}</small></td><td></td><td class="n">{{ c.total_a | reais }}</td><td></td></tr>
 {% for b in c.barras %}
 <tr{% if b.nome == "não explicado" and b.valor %} class="REJEITADO"{% endif %}><td>{{ b.nome | capitalize }}<small>{{ b.explicacao }}</small></td><td class="n">{{ "" if b.chaves is none else b.chaves | milhar }}</td><td class="n">{{ b.valor | sinal }}</td>
 <td class="plot"><div class="trilho" title="{{ b.nome }}: {{ b.valor | sinal }}"><i style="left:{{ b.zero }}%"></i>{% if b.valor %}<b class="{{ 'sobe' if b.valor > 0 else 'desce' }}" style="left:{{ b.esquerda }}%;width:{{ b.largura }}%"></b>{% endif %}</div></td></tr>
 {% endfor %}
-<tr class="total"><td>Lote {{ c.lote_b.id }}<small>{{ c.lote_b.arquivo }}</small></td><td></td><td class="n">{{ c.total_b | reais }}</td><td></td></tr>
+<tr class="total"><td>Lote {{ c.lote_b.id }}<small>{{ c.lote_b.arquivo }}{% if c.lote_b.quarentena %} · {{ c.lote_b.quarentena | milhar }} em quarentena, fora deste total{% endif %}</small></td><td></td><td class="n">{{ c.total_b | reais }}</td><td></td></tr>
 </tbody></table></div>
 <p class="sub legenda"><b class="sobe"></b> aumenta o total <b class="desce"></b> diminui o total. A linha vertical é o total do lote {{ c.lote_a.id }}.</p>
 {% if c.grupos %}

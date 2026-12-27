@@ -67,10 +67,29 @@ class Devolutiva:
     ausentes: list[dict] = field(default_factory=list)
     vieram: dict[str, int] = field(default_factory=dict)  # período -> linhas aceitas neste lote
     superadas: int = 0
+    versao_anterior: int | None = None
 
     @property
     def titulo(self) -> str:
         return STATUS[self.status]
+
+    @property
+    def totais_alterados(self) -> list[dict]:
+        return [a for a in self.alertas if not a["grupo"]]
+
+    @property
+    def divisoes_alteradas(self) -> dict[str, list[dict]]:
+        """Período fechado em que o total é o mesmo, mas a divisão entre os grupos mudou."""
+        com_total = {a["periodo"] for a in self.totais_alterados}
+        saida: dict[str, list[dict]] = {}
+        for a in self.alertas:
+            if a["periodo"] not in com_total and a["metrica"] == "soma_centavos":
+                saida.setdefault(a["periodo"], []).append(a)
+        return saida
+
+    @property
+    def a_confirmar(self) -> bool:
+        return bool(self.totais_alterados or self.divisoes_alteradas or self.faltas)
 
     @property
     def faltas(self) -> list[Falta]:

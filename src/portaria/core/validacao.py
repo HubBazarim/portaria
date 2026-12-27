@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import Any
 
 from portaria.br import cnpj, cpf, datas, decimal
-from portaria.br.base import Aviso, Convertido, ErroValor, TextoData, TextoNumerico
+from portaria.br.base import Aviso, Convertido, ErroValor, TextoData, TextoLogico, TextoNumerico
 
-from .contrato import DINHEIRO, Coluna, Contrato, normalizar
+from .contrato import DINHEIRO, Coluna, Contrato, esconder, normalizar
 from .leitura import ErroLeitura, Linha, Planilha, ler, ler_caminho
 
 ERROS_EXCEL = frozenset(
@@ -30,6 +30,17 @@ ERROS_EXCEL = frozenset(
     ]
 )
 _MAX_BANCO = 2**63 - 1
+_MUDOU_NO_EXCEL = {  # em coluna de texto, o que o Excel mostra pode não ser o que a pessoa digitou
+    TextoNumerico: Aviso(
+        "texto_veio_como_numero", "O Excel guardou como número; zeros à esquerda podem ter se perdido."
+    ),
+    TextoData: Aviso(
+        "texto_veio_como_data", "O Excel guardou como data. Um código como 3-5 vira data sozinho: confira."
+    ),
+    TextoLogico: Aviso(
+        "texto_veio_como_logico", "O Excel guardou como verdadeiro ou falso, e não como texto. Confira."
+    ),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,8 +98,8 @@ def validar_arquivo(caminho: Path, contrato: Contrato) -> Resultado:
     return _validar(contrato, caminho.name, lambda opcoes: ler_caminho(caminho, **opcoes))
 
 
-def validar_conteudo(conteudo: bytes, nome: str, contrato: Contrato) -> Resultado:
-    return _validar(contrato, nome, lambda opcoes: ler(conteudo, nome, **opcoes))
+def validar_conteudo(conteudo: bytes, nome: str, contrato: Contrato, tamanho: int | None = None) -> Resultado:
+    return _validar(contrato, nome, lambda opcoes: ler(conteudo, nome, tamanho=tamanho, **opcoes))
 
 
 def _validar(contrato: Contrato, nome: str, abrir: Callable[[dict], Planilha]) -> Resultado:
@@ -111,6 +122,7 @@ def _validar(contrato: Contrato, nome: str, abrir: Callable[[dict], Planilha]) -
     resultado.aba, resultado.cabecalho = planilha.aba, planilha.cabecalho
     resultado.recebidas, resultado.linhas_em_branco = len(planilha.linhas), planilha.linhas_em_branco
 
+    resultado.estrutura += [Ocorrencia(None, "", regra, "", texto, False) for regra, texto in planilha.avisos]
     posicoes = _conferir_estrutura(planilha, contrato, resultado)
     if not planilha.linhas:
         resultado.estrutura.append(
@@ -129,7 +141,9 @@ def _validar(contrato: Contrato, nome: str, abrir: Callable[[dict], Planilha]) -
     resultado.avisos.sort(key=lambda o: o.linha)
     indices = [list(contrato.colunas).index(c) for c in contrato.chave]
     resultado.chaves_retidas = {
-        tuple(str(x.valores[i]) for i in indices) for x in resultado.linhas if x.numero in ruins
+        tuple(str(x.valores[i]) for i in indices)
+        for x in resultado.linhas
+        if x.numero in ruins and all(x.valores[i] is not None for i in indices)
     }
     if contrato.conciliacao:
         i = list(contrato.colunas).index(contrato.conciliacao.valor)
@@ -200,7 +214,7 @@ def _conferir_linhas(planilha: Planilha, contrato: Contrato, posicoes: dict[str,
         valores = []
         for nome, posicao, coluna, converter in plano:
             bruto = "" if posicao is None or posicao >= len(linha.celulas) else linha.celulas[posicao]
-            texto = bruto if isinstance(bruto, TextoNumerico | TextoData) else bruto.strip()
+            texto = bruto if isinstance(bruto, TextoNumerico | TextoData | TextoLogico) else bruto.strip()
             valor = None
             try:
                 if not texto:
@@ -252,7 +266,7 @@ def _largura(linha: Linha, largura: int, veio_de_csv: bool) -> Ocorrencia | None
 def _mostrar(bruto: str, coluna: Coluna) -> str:
     texto = bruto.strip()
     if coluna.mascarar and texto:
-        return "***" + texto[-2:] if len(texto) > 6 else "***"
+        return esconder(texto)
     return texto[:200]
 
 
@@ -277,11 +291,9 @@ def conversor(coluna: Coluna) -> Callable[[str], Convertido]:
 def _texto(texto: str, coluna: Coluna) -> Convertido:
     if coluna.valores and texto not in coluna.valores:
         raise ErroValor("valor_fora_da_lista", f"Use um destes valores: {', '.join(coluna.valores)}.")
-    if isinstance(texto, TextoNumerico):
-        aviso = Aviso(
-            "texto_veio_como_numero", "O Excel guardou como número; zeros à esquerda podem ter se perdido."
-        )
-        return Convertido(str(texto), (aviso,))
+    for tipo, aviso in _MUDOU_NO_EXCEL.items():
+        if isinstance(texto, tipo):
+            return Convertido(str(texto), (aviso,))
     return Convertido(str(texto))
 
 

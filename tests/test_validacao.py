@@ -1,20 +1,17 @@
 """Fase 2: contrato, validação e quarentena, conferidos contra o gabarito."""
 
+import ast
+import json
+
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from portaria.core.contrato import Contrato, ErroContrato, carregar, ler_texto
 from portaria.core.validacao import validar_arquivo, validar_conteudo
+from tests.conftest import RAIZ
 
-ARQUIVOS = [
-    "limpo.csv",
-    "erros_de_linha.csv",
-    "estrutura_quebrada.csv",
-    "excel_numerico.xlsx",
-    "reenvio_alterado.csv",
-    "reenvio_com_falta.csv",
-]
+GABARITO = json.loads((RAIZ / "samples" / "gabarito.json").read_text(encoding="utf-8"))
 
 MINIMO = """
 contrato: teste
@@ -36,9 +33,41 @@ def marcas(ocorrencias, com_linha=True):
     return sorted((o.linha, o.coluna, o.regra) if com_linha else (o.regra, o.coluna) for o in ocorrencias)
 
 
-@pytest.mark.parametrize("nome", ARQUIVOS)
-def test_encontra_todos_os_erros_do_gabarito_e_nenhum_a_mais(nome, samples, vendas, gabarito):
-    esperado, r = gabarito[nome], validar_arquivo(samples / nome, vendas)
+def conferir(nome):
+    return validar_arquivo(
+        RAIZ / "samples" / nome, carregar(RAIZ / "contracts" / f"{GABARITO[nome]['contrato']}.yaml")
+    )
+
+
+def regras_do_codigo() -> set[str]:
+    """Todo nome de regra escrito em core/ e br/, lido do próprio código."""
+    achadas = set()
+    for caminho in [*(RAIZ / "src/portaria/core").glob("*.py"), *(RAIZ / "src/portaria/br").glob("*.py")]:
+        for no in ast.walk(ast.parse(caminho.read_text(encoding="utf-8"))):
+            if not isinstance(no, ast.Call):
+                continue
+            chamada = getattr(no.func, "id", getattr(no.func, "attr", ""))
+            posicao = {"ErroValor": 0, "Aviso": 0, "anotar": 1, "Ocorrencia": 2}.get(chamada)
+            argumentos = no.args[0].elts if ast.unparse(no.func) == "planilha.avisos.append" else no.args
+            if ast.unparse(no.func) == "planilha.avisos.append":
+                posicao = 0
+            if posicao is not None and len(argumentos) > posicao:
+                valor = argumentos[posicao]
+                if isinstance(valor, ast.Constant) and isinstance(valor.value, str):
+                    achadas.add(valor.value)
+    return achadas
+
+
+def test_toda_regra_do_codigo_tem_erro_plantado_no_gabarito():
+    fichas = [f[tipo] for f in GABARITO.values() for tipo in ("erros", "avisos", "estrutura")]
+    plantadas = {o["regra"] for lista in fichas for o in lista}
+    assert len(regras_do_codigo()) > 30  # se a busca quebrar, o teste não pode passar vazio
+    assert regras_do_codigo() - plantadas == set()
+
+
+@pytest.mark.parametrize("nome", GABARITO)
+def test_encontra_todos_os_erros_do_gabarito_e_nenhum_a_mais(nome):
+    esperado, r = GABARITO[nome], conferir(nome)
     assert marcas(r.erros) == sorted((e["linha"], e["coluna"], e["regra"]) for e in esperado["erros"])
     assert marcas(r.avisos) == sorted((e["linha"], e["coluna"], e["regra"]) for e in esperado["avisos"])
     assert marcas(r.estrutura, False) == sorted((e["regra"], e["coluna"]) for e in esperado["estrutura"])
@@ -49,9 +78,9 @@ def test_encontra_todos_os_erros_do_gabarito_e_nenhum_a_mais(nome, samples, vend
         assert r.quarentena == esperado["linhas_em_quarentena"]
 
 
-def test_toda_ocorrencia_explica_o_que_corrigir(samples, vendas):
-    for nome in ARQUIVOS:
-        r = validar_arquivo(samples / nome, vendas)
+def test_toda_ocorrencia_explica_o_que_corrigir():
+    for nome in GABARITO:
+        r = conferir(nome)
         assert all(o.mensagem.endswith(".") for o in [*r.erros, *r.avisos, *r.estrutura])
 
 
@@ -148,3 +177,8 @@ def test_contrato_errado_diz_onde_esta_o_erro(tmp_path, trecho, troca, mensagem)
     alvo.write_text(texto.replace(trecho, troca), encoding="utf-8")
     with pytest.raises(ErroContrato, match=mensagem):
         carregar(alvo)
+
+
+def test_apelido_so_com_simbolo_e_recusado():
+    with pytest.raises(ErroContrato, match="título vazio"):
+        contrato("tipo: texto, apelidos: ['#']")

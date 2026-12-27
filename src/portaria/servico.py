@@ -38,7 +38,7 @@ class _Cartorio(Vigia):
 def receber(banco: Banco, resultado: Resultado, *, de_novo: bool = False) -> Recebimento:
     carga = carregar(banco, resultado, _Cartorio(resultado), de_novo=de_novo)
     d = devolutiva.do_banco(banco, carga.lote_id)
-    d.reenvio, d.superadas = carga.ja_existia, carga.superadas
+    d.reenvio, d.superadas, d.versao_anterior = carga.ja_existia, carga.superadas, carga.versao_anterior
     return Recebimento(carga, d)
 
 

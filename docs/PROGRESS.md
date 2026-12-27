@@ -81,3 +81,14 @@ Usuário PostgreSQL só com `SELECT` na visão: o servidor funciona; `dados_*`, 
 - Corrigido: a página recusava os próprios formulários quando usada em um navegador de verdade (erro 403). O envio pela
   página estava quebrado desde a Fase 3; os testes não simulavam o cabeçalho que o navegador manda. Agora há teste, e
   o caminho enviar, gravar e retirar foi feito no navegador.
+
+### v1.5: correções da revisão independente
+Uma revisão contra a SPEC, feita em outra sessão, achou 3 problemas graves, 7 médios e 11 leves. Os graves e os
+médios foram repetidos antes de corrigir. 33 testes falham no código da v1.4 e passam agora.
+- Graves: união de clientes desfeita fora de ordem, "não" ignorado por meio de terceiro, fórmula sem resultado em XLSX
+  com prefixo.
+- Médios: saída 1 em falha inesperada, recarregar com contrato novo, grupo novo com mês fechado, coluna sem dados na
+  Cortina, quarentena na conciliação, contrato sem chave na Cortina, abas ignoradas.
+- Leves: todos corrigidos, menos vendas que trocam de valor entre si em mês fechado, que virou limite no README.
+- O gabarito passou de 18 para todas as regras do código, e um teste impede que uma regra nova fique de fora.
+- Não testado: o trabalho novo do CI com PostgreSQL, porque nada foi publicado.

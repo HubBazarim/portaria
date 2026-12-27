@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from portaria import __version__
 from portaria.core.banco import Banco, ErroBanco
-from portaria.core.carga import visao
+from portaria.core.carga import colunas_novas, visao
 from portaria.core.contrato import Contrato, ErroContrato, carregar
 from portaria.cortina import cubo as regras
 from portaria.cortina.cubo import MINIMO, Cubo, ErroCortina
@@ -86,7 +86,12 @@ class Cortina:
             except ErroContrato:
                 print(f"cortina: contrato {caminho.name} inválido, ignorado", file=sys.stderr)
                 continue
-            if c.cortina and banco.colunas(visao(c.contrato)):
+            if not c.cortina or not banco.colunas(visao(c.contrato)):
+                continue
+            novas = colunas_novas(banco, c, [*c.cortina.dimensoes, *c.cortina.metricas])
+            if novas:
+                print(f"cortina: {c.contrato}: sem dados ainda em {', '.join(novas)}", file=sys.stderr)
+            if not set(c.cortina.dimensoes) <= set(novas):
                 achados[c.contrato] = c
         return achados
 
@@ -126,6 +131,9 @@ class Cortina:
             except ErroBanco:
                 self._registrar(ferramenta=ferramenta, resultado="banco indisponível")
                 raise ToolError("O banco não está disponível.") from None
+            except Exception as erro:  # o agente não vê o detalhe, mas o log mostra que houve a chamada
+                self._registrar(ferramenta=ferramenta, resultado=f"erro inesperado: {type(erro).__name__}")
+                raise ToolError("Erro inesperado. A consulta não foi respondida.") from None
             self._registrar(ferramenta=ferramenta, resultado="ok", **detalhes)
             return resposta
 

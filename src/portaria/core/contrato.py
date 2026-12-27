@@ -23,6 +23,11 @@ class ErroContrato(Exception):
     """Contrato ausente ou mal escrito. A mensagem aponta o campo."""
 
 
+def esconder(texto: str) -> str:
+    """Só o fim de um valor sensível, para a pessoa se localizar."""
+    return "***" + texto[-2:] if len(texto) > 6 else "***"
+
+
 class _Modelo(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -119,7 +124,10 @@ class Contrato(_Modelo):
                     f"conciliacao.valor precisa ser dinheiro, e '{self.conciliacao.valor}' não é"
                 )
             for grupo in self.conciliacao.grupos:
-                self._coluna(grupo, "conciliacao.grupos")
+                if self._coluna(grupo, "conciliacao.grupos").mascarar:
+                    raise ValueError(
+                        f"conciliacao.grupos não aceita '{grupo}': é sensível e sairia nos relatórios"
+                    )
         if self.chaves:
             if self.chave != [self.chaves.codigo]:
                 raise ValueError("chaves.codigo precisa ser a única coluna de chave")
@@ -128,6 +136,14 @@ class Contrato(_Modelo):
             for nome in (self.chaves.nome, self.chaves.municipio):
                 self._coluna(nome, "chaves")
         if self.cortina:
+            if not self.chave:
+                raise ValueError(
+                    "cortina precisa de chave: sem ela, a mesma linha reenviada parece um grupo grande"
+                )
+            if self.politica.chave_repetida == "avisar":
+                raise ValueError(
+                    "cortina não combina com chave_repetida: avisar, que conta a mesma linha várias vezes"
+                )
             for nome in self.cortina.metricas:
                 if self._coluna(nome, "cortina").tipo not in {"inteiro", *DINHEIRO} or nome in self.chave:
                     raise ValueError(
@@ -139,6 +155,8 @@ class Contrato(_Modelo):
                     or nome in self.chave
                 ):
                     raise ValueError(f"cortina.dimensoes não aceita '{nome}': chave, documento ou dinheiro")
+                if self.colunas[nome].mascarar:
+                    raise ValueError(f"cortina.dimensoes não aceita '{nome}': é sensível")
         for nome, coluna in self.colunas.items():
             if coluna.tipo in DINHEIRO and f"{nome}_centavos" in self.colunas:
                 raise ValueError(
@@ -147,6 +165,10 @@ class Contrato(_Modelo):
         donos: dict[str, str] = {}
         for nome, coluna in self.colunas.items():
             for rotulo in {normalizar(r) for r in (nome, *coluna.apelidos)}:
+                if not rotulo:
+                    raise ValueError(
+                        f"um apelido de '{nome}' não tem letra nem número e casaria com título vazio"
+                    )
                 if donos.setdefault(rotulo, nome) != nome:
                     raise ValueError(f"o nome '{rotulo}' serve para duas colunas: {donos[rotulo]} e {nome}")
         return self
@@ -185,7 +207,15 @@ def ler_texto(texto: str, origem: str = "contrato") -> Contrato:
 
 
 def carregar(caminho: Path) -> Contrato:
-    return ler_texto(caminho.read_text(encoding="utf-8"), caminho.name)
+    try:
+        texto = caminho.read_text(encoding="utf-8")
+    except UnicodeDecodeError as erro:
+        raise ErroContrato(
+            f"{caminho.name} não está em UTF-8. Salve de novo com a codificação UTF-8."
+        ) from erro
+    except OSError as erro:
+        raise ErroContrato(f"Não consegui abrir o contrato {caminho.name}.") from erro
+    return ler_texto(texto, caminho.name)
 
 
 def localizar(referencia: str, pasta: Path) -> Path:

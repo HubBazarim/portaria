@@ -1,5 +1,4 @@
-{% set totais = d.alertas | rejectattr("grupo") | list %}
-{% if d.status == "ACEITO" and (totais or d.faltas) %}
+{% if d.status == "ACEITO" and d.a_confirmar %}
 Assunto: {{ d.arquivo }}: {{ d.aceitas | milhar }} linhas aceitas, com um ponto a confirmar
 {% elif d.status == "ACEITO" %}
 Assunto: {{ d.arquivo }}: tudo certo, {{ d.aceitas | milhar }} linhas aceitas
@@ -16,12 +15,15 @@ Recebemos o arquivo {{ d.arquivo }} em {{ d.recebido_em | data_br }}{% if d.lote
   Recebidas:     {{ d.recebidas | milhar }}
   Aceitas:       {{ d.aceitas | milhar }}
   Em quarentena: {{ d.quarentena | milhar }}
-{% if totais or d.faltas %}
+{% if d.a_confirmar %}
 
 Confirme, por favor:
 {% endif %}
-{% for a in totais %}
+{% for a in d.totais_alterados %}
   - {{ a.periodo }} já estava fechado e este arquivo mudou {{ "o total" if a.metrica == "soma_centavos" else "o número de linhas" }} de {{ a.antes | medida(a.metrica) }} para {{ a.depois | medida(a.metrica) }}. Foi intencional?
+{% endfor %}
+{% for periodo, grupos in d.divisoes_alteradas.items() %}
+  - {{ periodo }} já estava fechado. O total é o mesmo, mas a divisão mudou:{% for a in grupos[:6] %} {{ a.grupo | plano }} de {{ a.antes | reais }} para {{ a.depois | reais }}{{ ";" if not loop.last }}{% endfor %}{{ "; e outros" if grupos | length > 6 }}. Foi intencional?
 {% endfor %}
 {% for f in d.faltas %}
   - {{ f | falta }}

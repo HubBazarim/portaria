@@ -1,5 +1,6 @@
 """Linha de comando. Saída: 0 tudo aceito, 1 há quarentena, 2 lote rejeitado, 3 erro de uso."""
 
+import os
 import socket
 import sys
 from collections.abc import Sequence
@@ -99,9 +100,7 @@ def check(
 def load(
     arquivo: ArquivoArg,
     contrato: ContratoOpt,
-    de_novo: Annotated[
-        bool, typer.Option(help="Faz um arquivo antigo voltar a valer sobre os mais novos.")
-    ] = False,
+    de_novo: Annotated[bool, typer.Option(help="Faz valer de novo um arquivo que já entrou.")] = False,
 ) -> None:
     """Valida, grava no banco e escreve a devolutiva para quem enviou."""
     _, c = _abrir(contrato)
@@ -115,6 +114,11 @@ def load(
             typer.echo(
                 f"ATENÇÃO: {carga.superadas} linhas dele têm versão mais nova ou foram retiradas, e é a mais nova "
                 "que vale. Para voltar a este arquivo, repita com --de-novo."
+            )
+        if carga.versao_anterior:
+            typer.echo(
+                f"O contrato mudou: ele entrou com a versão {carga.versao_anterior} e a atual é a {c.versao}. "
+                "Para processar com a atual, repita com --de-novo."
             )
     else:
         _resumo(resultado, 5)
@@ -283,11 +287,17 @@ def chaves_sugerir(contrato: CadastroArg) -> None:
     _, c = _abrir(contrato)
     with Banco(config.banco()) as banco:
         r = unificacao.sugerir(banco, c)
-        fila = len(unificacao.pendentes(banco, c))
+        fila, presas = len(unificacao.pendentes(banco, c)), unificacao.bloqueadas(banco, c)
     typer.echo(f"{r.clientes} cadastros: {r.unidos} unidos por CNPJ idêntico, {r.novas} sugestões novas.")
     typer.echo(f"{len(r.grupos)} grupos de matriz e filiais, mantidos separados.")
     if r.sem_municipio:
         typer.echo(f"{r.sem_municipio} cadastros sem município ficaram fora da comparação por nome.")
+    if r.municipios_grandes:
+        typer.echo(
+            f"{r.municipios_grandes} municípios têm cadastros demais: neles só o nome igual foi comparado."
+        )
+    if presas:
+        typer.echo(f"{presas} fora da fila: juntariam cadastros já separados, ou matriz e filial.")
     typer.echo(f"{fila} na fila. Decida com: portaria chaves revisar {contrato}")
 
 
@@ -299,29 +309,36 @@ def chaves_revisar(
     """Mostra os pares um a um para você unir, recusar ou pular."""
     _, c = _abrir(contrato)
     unidas = recusadas = 0
+    vistas: set[int] = set()
     with Banco(config.banco()) as banco:
-        fila = unificacao.pendentes(banco, c)
-        for i, s in enumerate(fila, start=1):
-            typer.echo(f"\n[{i} de {len(fila)}] {unificacao.REGRAS[s['regra']]} ({s['nota']}%)")
+        # Cada resposta muda o que ainda faz sentido perguntar, então a fila é refeita a cada volta.
+        while fila := [s for s in unificacao.pendentes(banco, c) if s["id"] not in vistas]:
+            s = fila[0]
+            vistas.add(s["id"])
+            typer.echo(f"\n[{len(fila)} na fila] {unificacao.REGRAS[s['regra']]} ({s['nota']}%)")
             for x in (s["cliente_mestre"], s["cliente_origem"]):
                 typer.echo(f"  {x.codigo} | {x.nome} | {x.municipio} | {x.cnpj or 'sem CNPJ'}")
+            if s["junto"]:
+                typer.echo(f"  Já unidos a eles, vêm junto: {', '.join(s['junto'])}")
             resposta = (
                 typer.prompt("[u]nir, [n]ão são o mesmo, [p]ular, [s]air", default="p").strip().lower()[:1]
             )
             if resposta == "s":
                 break
-            if resposta in ("u", "n"):
-                decisao = unificacao.decidir(banco, c, s["id"], unir=resposta == "u", por=por)
-                unidas += resposta == "u"
-                recusadas += resposta == "n"
-                if decisao:
-                    typer.echo(f"  Unidos. Para desfazer: portaria chaves desfazer {contrato} {decisao}")
+            if resposta == "u":
+                decisao = unificacao.decidir(banco, c, s["id"], unir=True, por=por)
+                unidas += 1
+                typer.echo(f"  Unidos. Para desfazer: portaria chaves desfazer {contrato} {decisao}")
+            elif resposta == "n":
+                unificacao.decidir(banco, c, s["id"], unir=False, por=por)
+                recusadas += 1
+                typer.echo(f"  Separados. Para voltar atrás: portaria chaves reabrir {contrato} {s['id']}")
     typer.echo(f"\n{unidas} unida{'s' * (unidas != 1)}, {recusadas} recusada{'s' * (recusadas != 1)}.")
 
 
 @app_chaves.command("decisoes")
 def chaves_decisoes(contrato: CadastroArg) -> None:
-    """Lista as uniões, da mais nova para a mais antiga."""
+    """Lista as uniões e as recusas, da mais nova para a mais antiga."""
     _, c = _abrir(contrato)
     with Banco(config.banco()) as banco:
         for d in unificacao.decisoes(banco, c):
@@ -330,6 +347,20 @@ def chaves_decisoes(contrato: CadastroArg) -> None:
                 f"união {d['id']} | {d['chave_origem']} -> {d['chave_mestre']} | {d['regra']} | "
                 f"{d['decidido_por']} | {d['decidido_em'][:16].replace('T', ' ')} | {situacao}"
             )
+        for s in unificacao.recusas(banco, c):
+            typer.echo(f"recusa {s['id']} | {s['origem']} e {s['mestre']} | {s['regra']}")
+
+
+@app_chaves.command("reabrir")
+def chaves_reabrir(
+    contrato: CadastroArg,
+    recusa: Annotated[int, typer.Argument(help="Número da recusa.", min=1, max=2**63 - 1)],
+) -> None:
+    """Devolve à fila um par recusado por engano."""
+    _, c = _abrir(contrato)
+    with Banco(config.banco()) as banco:
+        s = unificacao.reabrir(banco, c, recusa)
+    typer.echo(f"{s['origem']} e {s['mestre']} voltaram para a fila.")
 
 
 @app_chaves.command("desfazer")
@@ -341,7 +372,13 @@ def chaves_desfazer(
     _, c = _abrir(contrato)
     with Banco(config.banco()) as banco:
         d = unificacao.desfazer(banco, c, uniao)
-    typer.echo(f"União {uniao} desfeita: {d['chave_origem']} voltou a ser um cadastro separado.")
+    a, b, outras = d["chave_origem"], d["chave_mestre"], d["ainda_juntos"]
+    typer.echo(f"União {uniao} desfeita: {a} e {b}.")
+    if outras:
+        numeros = ", ".join(map(str, outras))
+        typer.echo(
+            f"Eles continuam juntos por causa de outras uniões ({numeros}). Para separar, desfaça também."
+        )
 
 
 @app.command()
@@ -422,6 +459,14 @@ def main(argumentos: Sequence[str] | None = None) -> None:
     except typer.Abort:
         typer.echo("Cancelado.", err=True)
         codigo = 3
+    except Exception as erro:  # nunca sair com 1, que significa "aceito em parte"
+        if os.environ.get("PORTARIA_DEPURAR"):
+            raise
+        typer.echo(
+            f"Erro inesperado ({type(erro).__name__}). Para ver os detalhes, defina PORTARIA_DEPURAR=1 e repita.",
+            err=True,
+        )
+        codigo = 4
     sys.exit(codigo)
 
 

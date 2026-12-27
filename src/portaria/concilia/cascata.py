@@ -2,11 +2,11 @@
 
 import re
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Set
 from dataclasses import dataclass, field
 
 from portaria.core.banco import Banco
-from portaria.core.carga import coluna_fisica, tabela
+from portaria.core.carga import chaves_retidas, coluna_fisica, colunas_novas, rotulo_chave, tabela
 from portaria.core.contrato import Contrato
 from portaria.core.devolutiva import reais, sinal
 
@@ -14,6 +14,7 @@ from portaria.core.devolutiva import reais, sinal
 CATEGORIAS = {
     "saiu": "estava no primeiro lote e não veio no segundo",
     "entrou": "só existe no segundo lote",
+    "em quarentena": "veio nos dois lotes, mas em um deles está em quarentena",
     "duplicidade": "mesma linha repetida mais ou menos vezes",
     "valor alterado": "mesma chave, valor diferente",
     "fora da janela": "a data entrou ou saiu do período comparado",
@@ -87,20 +88,25 @@ def classificar(
     b: Iterable[LinhaValor],
     janela: str | None = None,
     detalhes: list[Detalhe] | None = None,
+    retidas: tuple[Set, Set] = (frozenset(), frozenset()),
+    rotulo: Callable[[object], str] = str,
 ) -> dict[str, Passo]:
-    """Soma das categorias = total de b menos total de a, na janela (um mês, ou tudo)."""
+    """Soma das categorias = total de b menos total de a, na janela (um mês, ou tudo).
+
+    `retidas`: chaves que vieram em cada lote, mas ficaram em quarentena.
+    """
     lados: tuple[dict, dict] = (defaultdict(list), defaultdict(list))
     for destino, linhas in zip(lados, (a, b), strict=True):
         for chave, valor, mes in linhas:
             destino[chave].append((valor, janela is None or mes == janela))
     passos = {nome: Passo() for nome in CATEGORIAS}
 
-    def somar(categoria: str, chave, valor: int) -> None:
-        if valor:
+    def somar(categoria: str, chave, valor: int, contar: bool = False) -> None:
+        if valor or contar:  # uma venda de valor zero que saiu também precisa aparecer
             passos[categoria].valor += valor
             passos[categoria].chaves += 1
             if detalhes is not None:
-                detalhes.append(Detalhe(_rotulo(chave), categoria, valor))
+                detalhes.append(Detalhe(rotulo(chave), categoria, valor))
 
     for chave in lados[0].keys() | lados[1].keys():
         antes, depois = lados[0].get(chave, []), lados[1].get(chave, [])
@@ -108,14 +114,14 @@ def classificar(
             continue
         na_janela = sum(v for v, dentro in depois if dentro) - sum(v for v, dentro in antes if dentro)
         if not depois:
-            somar("saiu", chave, na_janela)
+            somar("em quarentena" if chave in retidas[1] else "saiu", chave, na_janela, contar=True)
         elif not antes:
-            somar("entrou", chave, na_janela)
+            somar("em quarentena" if chave in retidas[0] else "entrou", chave, na_janela, contar=True)
         else:
             # Primeiro o que mudou no valor da chave, em qualquer mês; o resto é mudança de mês.
             no_valor = sum(v for v, _ in depois) - sum(v for v, _ in antes)
             repetiu = _so_repeticao([v for v, _ in antes], [v for v, _ in depois])
-            somar("duplicidade" if repetiu else "valor alterado", chave, no_valor)
+            somar("duplicidade" if repetiu else "valor alterado", chave, no_valor, contar=repetiu)
             somar("fora da janela", chave, na_janela - no_valor)
     return passos
 
@@ -125,15 +131,19 @@ def _so_repeticao(antes: list[int], depois: list[int]) -> bool:
     return Counter(antes) != Counter(depois) and set(antes) == set(depois)
 
 
-def _rotulo(chave) -> str:
-    return " / ".join(str(p) for p in chave) if isinstance(chave, tuple) else str(chave)
-
-
 def comparar(banco: Banco, contrato: Contrato, a: int, b: int, periodo: str | None = None) -> Conciliacao:
     _conferir_contrato(contrato, periodo)
     lote_a, lote_b = _lote(banco, contrato, a), _lote(banco, contrato, b)
+    _conferir_colunas(banco, contrato)
     detalhes: list[Detalhe] = []
-    passos = classificar(_linhas(banco, contrato, a), _linhas(banco, contrato, b), periodo, detalhes)
+    passos = classificar(
+        _linhas(banco, contrato, a),
+        _linhas(banco, contrato, b),
+        periodo,
+        detalhes,
+        (chaves_retidas(banco, a), chaves_retidas(banco, b)),
+        lambda chave: rotulo_chave(contrato, chave),
+    )
     detalhes.sort(key=lambda d: (-abs(d.valor), d.chave, d.categoria))
     # Os totais vêm de outra consulta, de propósito: se a classificação errar, a sobra aparece.
     return Conciliacao(
@@ -160,6 +170,16 @@ def _conferir_contrato(contrato: Contrato, periodo: str | None = None) -> None:
             raise ErroConciliacao(f"O contrato {contrato.contrato} não declara periodo.")
         if not re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", periodo):
             raise ErroConciliacao(f"Período '{periodo}' inválido. Use AAAA-MM, como 2027-01.")
+
+
+def _conferir_colunas(banco: Banco, contrato: Contrato) -> None:
+    usadas = [*contrato.chave, contrato.conciliacao.valor, *contrato.conciliacao.grupos]
+    usadas += [contrato.periodo.coluna] if contrato.periodo else []
+    if novas := colunas_novas(banco, contrato, usadas):
+        raise ErroConciliacao(
+            f"A coluna '{novas[0]}' é nova no contrato e os lotes gravados não a têm. Carregue um arquivo com ela "
+            "antes de comparar."
+        )
 
 
 def _lote(banco: Banco, contrato: Contrato, lote_id: int) -> dict:
@@ -191,7 +211,7 @@ def _linhas(banco: Banco, contrato: Contrato, lote_id: int) -> list[LinhaValor]:
         (lote_id,),
     )
     nomes = [f"k{i}" for i in range(len(contrato.chave))]
-    return [(tuple(x[n] for n in nomes), x["v"], x["m"]) for x in linhas]
+    return [(tuple(str(x[n]) for n in nomes), x["v"], x["m"]) for x in linhas]
 
 
 def _filtro(contrato: Contrato, periodo: str | None) -> tuple[str, tuple]:
@@ -227,14 +247,23 @@ def _por_grupo(
     return saida
 
 
+def em_quarentena(lote: dict) -> str:
+    """'2 linhas em quarentena (R$ 10,00)', ou vazio. O total comparado não inclui essas linhas."""
+    n, valor = lote["quarentena"], lote["valor_retido"]
+    if not n:
+        return ""
+    return f"{n} linha{'s' * (n > 1)} em quarentena" + (f" ({reais(valor)})" if valor is not None else "")
+
+
 def texto(c: Conciliacao) -> str:
     onde = f" em {c.periodo}" if c.periodo else ""
-    linhas = [f"Lote {c.lote_a['id']} ({c.lote_a['arquivo']}){onde}: {reais(c.total_a)}"]
+    fora_a, fora_b = (f", fora {q}" if (q := em_quarentena(x)) else "" for x in (c.lote_a, c.lote_b))
+    linhas = [f"Lote {c.lote_a['id']} ({c.lote_a['arquivo']}){onde}: {reais(c.total_a)}{fora_a}"]
     for nome, p in c.passos.items():
         chaves = "1 chave" if p.chaves == 1 else f"{p.chaves} chaves"
         linhas.append(f"  {nome}: {sinal(p.valor)} ({chaves})")
     linhas.append(f"  não explicado: {sinal(c.nao_explicado)}")
-    linhas.append(f"Lote {c.lote_b['id']} ({c.lote_b['arquivo']}){onde}: {reais(c.total_b)}")
+    linhas.append(f"Lote {c.lote_b['id']} ({c.lote_b['arquivo']}){onde}: {reais(c.total_b)}{fora_b}")
     linhas.append(f"Diferença: {sinal(c.diferenca)}")
     return "\n".join(linhas)
 
@@ -258,6 +287,7 @@ def comparar_total(banco: Banco, contrato: Contrato, lote_id: int, informado: in
     """Sem o detalhe do outro lado não há explicação, só a diferença e pistas para investigar."""
     _conferir_contrato(contrato)
     lote = _lote(banco, contrato, lote_id)
+    _conferir_colunas(banco, contrato)
     total = _total(banco, contrato, lote_id, None)
     diferenca, pistas = informado - total, []
     if diferenca == 0:

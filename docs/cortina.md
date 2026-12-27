@@ -5,7 +5,9 @@ uma métrica, dimensões e filtros de igualdade a partir de listas. Ele não esc
 
 ## Como libera um contrato
 
-Sem a seção `cortina`, o contrato é invisível. Chave, CNPJ, CPF e dinheiro não podem ser dimensão.
+Sem a seção `cortina`, o contrato é invisível. Chave, CNPJ, CPF, dinheiro e coluna marcada como sensível não podem ser
+dimensão. O contrato precisa de `chave` e não pode usar `chave_repetida: avisar`. Coluna nova só aparece depois da
+primeira carga com ela.
 
 ```yaml
 cortina: { metricas: [valor], dimensoes: [vendedor, data_venda] }   # datas viram mês
@@ -33,7 +35,8 @@ Na configuração do seu cliente MCP, com caminhos completos (o cliente pode abr
    inventado devolve a mesma coisa.
 3. **Retrato fixo por sessão.** Cargas novas não mudam os números enquanto o servidor está aberto.
 4. **Limite de 100 consultas por sessão** (`PORTARIA_MCP_LIMITE`), contando as recusadas.
-5. **Log sem valores.** Cada chamada vai para `data/cortina.jsonl`, sem o valor filtrado. Sem log, não há resposta.
+5. **Log sem valores.** Cada chamada, até a que falha, vai para `data/cortina.jsonl`, sem o valor filtrado. Sem log,
+   não há resposta.
 6. **Texto de planilha é dado.** Nomes de grupos perdem caracteres de controle e são cortados em 60 letras.
 7. **Conexão somente leitura.** No PostgreSQL, dê ao servidor um usuário próprio, que só enxerga a visão:
 

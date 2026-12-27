@@ -1,13 +1,16 @@
 """Grava um lote validado, inteiro ou nada. O mesmo arquivo nunca entra duas vezes."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import PureWindowsPath
 from typing import Protocol
 
 from .banco import Banco, ErroBanco
-from .contrato import DINHEIRO, Contrato
+from .contrato import DINHEIRO, Contrato, esconder
 from .validacao import Ocorrencia, Resultado
+
+_SEPARADOR = "\x1f"
 
 
 @dataclass(frozen=True)
@@ -16,6 +19,7 @@ class Carga:
     status: str
     ja_existia: bool = False
     superadas: int = 0  # linhas deste lote que envios mais novos já substituíram
+    versao_anterior: int | None = None  # o arquivo entrou com outra versão do contrato
 
 
 class Acompanhante(Protocol):
@@ -39,14 +43,26 @@ def coluna_fisica(contrato: Contrato, nome: str) -> str:
     return f"{nome}_centavos" if contrato.colunas[nome].tipo in DINHEIRO else nome
 
 
+def colunas_novas(banco: Banco, contrato: Contrato, nomes: Iterable[str]) -> list[str]:
+    """Colunas que o contrato já declara, mas que nenhum arquivo trouxe ainda."""
+    existentes = banco.colunas(visao(contrato.contrato))
+    return [n for n in nomes if coluna_fisica(contrato, n) not in existentes]
+
+
+def rotulo_chave(contrato: Contrato, partes: Iterable) -> str:
+    """A chave para mostrar na tela e no relatório, sem revelar documento."""
+    pares = zip(contrato.chave, map(str, partes), strict=True)
+    return " / ".join(esconder(p) if contrato.colunas[n].mascarar else p for n, p in pares)
+
+
 def carregar(
     banco: Banco, resultado: Resultado, acompanhante: Acompanhante | None = None, *, de_novo: bool = False
 ) -> Carga:
-    """`de_novo` só vale quando o mesmo arquivo já entrou e um envio mais novo passou por cima dele."""
+    """`de_novo` só age quando muda alguma coisa: há envio mais novo por cima, ou o contrato mudou de versão."""
     contrato = resultado.contrato
-    with banco.transacao():
+    with banco.transacao(contrato.contrato):
         existente = banco.consultar(
-            "SELECT id, status, aceitas FROM lote WHERE contrato = ? AND sha256 = ? AND status <> 'REJEITADO' "
+            "SELECT id, status, aceitas, versao FROM lote WHERE contrato = ? AND sha256 = ? AND status <> 'REJEITADO' "
             "ORDER BY id DESC",
             (contrato.contrato, resultado.sha256),
         )
@@ -57,8 +73,16 @@ def carregar(
                 (anterior["id"],),
             )[0]["n"]
             superadas = anterior["aceitas"] - valendo
-            if not (de_novo and superadas):
-                return Carga(anterior["id"], anterior["status"], ja_existia=True, superadas=superadas)
+            # Sem chave, a mesma linha entraria ao lado da antiga e contaria em dobro.
+            mudou = bool(contrato.chave) and anterior["versao"] != contrato.versao
+            if not (de_novo and (superadas or mudou)):
+                return Carga(
+                    anterior["id"],
+                    anterior["status"],
+                    ja_existia=True,
+                    superadas=superadas,
+                    versao_anterior=anterior["versao"] if mudou else None,
+                )
         lote_id = banco.executar(
             "INSERT INTO lote (contrato, versao, remetente, arquivo, sha256, recebido_em, linhas_recebidas, "
             "aceitas, quarentena, valor_retido, repeticao, status) "
@@ -87,6 +111,11 @@ def carregar(
                 acompanhante.antes(banco)
             _preparar_tabela(banco, contrato)
             _linhas(banco, contrato, lote_id, resultado)
+            # Só para comparar lotes: fica no banco, ao lado dos dados, e nunca é exibida.
+            banco.varios(
+                "INSERT INTO chave_retida (lote_id, chave) VALUES (?, ?)",
+                [(lote_id, _SEPARADOR.join(chave)) for chave in sorted(resultado.chaves_retidas)],
+            )
             if acompanhante:
                 acompanhante.depois(banco, lote_id)
     return Carga(lote_id, resultado.status)
@@ -172,6 +201,11 @@ def _preparar_visao(banco: Banco, contrato: Contrato) -> None:
     banco.executar(f'CREATE VIEW "{nome}" AS {definicao}')
     banco.executar("DELETE FROM visao WHERE nome = ?", (nome,))
     banco.executar("INSERT INTO visao (nome, definicao) VALUES (?, ?)", (nome, definicao))
+
+
+def chaves_retidas(banco: Banco, lote_id: int) -> set[tuple[str, ...]]:
+    linhas = banco.consultar("SELECT chave FROM chave_retida WHERE lote_id = ?", (lote_id,))
+    return {tuple(x["chave"].split(_SEPARADOR)) for x in linhas}
 
 
 def historico(banco: Banco, contrato: str | None = None, limite: int = 50) -> list[dict]:

@@ -319,3 +319,33 @@ def test_servidor_de_verdade_pela_entrada_padrao(pasta, samples, vendas):
     assert ferramentas == {"listar_datasets", "perfil", "agregar"}
     assert r.structured_content["grupos"][0]["registros"] == 800
     assert (pasta / "data" / "cortina.jsonl").exists()
+
+
+def test_coluna_nova_sem_dados_nao_e_oferecida_e_erro_inesperado_vai_para_o_log(
+    destino, gravar, tmp_path, monkeypatch
+):
+    """Responder "frete = 0,00" seria inventar um número."""
+    gravar(*(linha(str(i)) for i in range(15)))
+    texto = (RAIZ / "contracts" / "vendas.yaml").read_text(encoding="utf-8")
+    texto = texto.replace("  vendedor:   {", "  frete: { tipo: dinheiro_br }\n  vendedor:   {")
+    (tmp_path / "c").mkdir()
+    (tmp_path / "c" / "v.yaml").write_text(
+        texto.replace("metricas: [valor]", "metricas: [valor, frete]"), encoding="utf-8"
+    )
+    log = tmp_path / "log.jsonl"
+    servidor = Cortina(destino, tmp_path / "c", 100, log)
+    lista, frete = chamar(
+        servidor,
+        ("listar_datasets", {}),
+        ("agregar", {"dataset": "vendas_mensais", "metrica": "soma_frete"}),
+    )
+    assert "soma_valor" in tudo(lista) and "frete" not in tudo(lista)
+    assert frete.is_error
+
+    def quebra(*a):
+        raise RuntimeError("detalhe interno")
+
+    monkeypatch.setattr(cubo, "montar", quebra)
+    r = chamar(Cortina(destino, tmp_path / "c", 100, log), ("perfil", {"dataset": "vendas_mensais"}))
+    assert r.is_error and "detalhe interno" not in tudo(r)
+    assert "erro inesperado: RuntimeError" in log.read_text(encoding="utf-8")

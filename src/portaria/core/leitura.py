@@ -12,9 +12,9 @@ from decimal import Decimal
 from pathlib import Path
 
 from openpyxl import load_workbook
-from openpyxl.utils import get_column_letter
+from openpyxl.xml.functions import iterparse
 
-from portaria.br.base import TextoData, TextoNumerico
+from portaria.br.base import TextoData, TextoLogico, TextoNumerico
 
 MAX_MB = 20
 MAX_LINHAS = 500_000
@@ -22,6 +22,11 @@ MAX_COLUNAS = 500
 MAX_DESCOMPACTADO = 400 * 1024 * 1024
 _SEPARADORES = (";", ",", "\t", "|")
 _ZIP = b"PK\x03\x04"
+_CORROMPIDO = "O Excel está corrompido ou protegido por senha. Salve uma cópia e reenvie."
+_FORMULA = re.compile(rb"<(?:[\w.-]{1,40}:)?f[\s>/]")  # alguns programas gravam com prefixo: <x:f>
+_LETRA_UTF8 = re.compile(rb"[\xc2-\xdf][\x80-\xbf]|[\xe0-\xef][\x80-\xbf]{2}|[\xf0-\xf4][\x80-\xbf]{3}")
+# "ã" lido no encoding errado vira "Ã£". Só vale ao lado de letra minúscula, para não acusar "MAÇÔ.
+_EMBARALHADO = re.compile("(?<=[a-z])[ÂÃ][\u0080-\u00bf]|[ÂÃ][\u0080-\u00bf](?=[a-z])")
 
 
 class ErroLeitura(Exception):
@@ -44,6 +49,7 @@ class Planilha:
     separador: str = ""
     aba: str = ""
     linhas_em_branco: int = field(default=0)
+    avisos: list[tuple[str, str]] = field(default_factory=list)  # (regra, mensagem) sobre o arquivo todo
 
 
 def ler_caminho(caminho: Path, max_mb: float = MAX_MB, **opcoes) -> Planilha:
@@ -59,8 +65,10 @@ def ler(
     max_mb: float = MAX_MB,
     max_linhas: int = MAX_LINHAS,
     aba: str | None = None,
+    tamanho: int | None = None,
 ) -> Planilha:
-    _conferir_tamanho(len(conteudo), max_mb)
+    """`tamanho`: o do arquivo inteiro, quando `conteudo` foi cortado por passar do limite."""
+    _conferir_tamanho(tamanho or len(conteudo), max_mb)
     extensao = nome.rsplit(".", 1)[-1].lower() if "." in nome else ""
     if extensao == "xls":
         raise ErroLeitura("O formato .xls é antigo. Abra no Excel, salve como .xlsx e envie de novo.")
@@ -114,6 +122,13 @@ def _registros_csv(conteudo: bytes, planilha: Planilha) -> Iterator[list[str]]:
     if conteudo.startswith(_ZIP):
         raise ErroLeitura("O arquivo é um Excel com nome de .csv. Renomeie para .xlsx ou exporte como CSV.")
     texto, planilha.encoding = _decodificar(conteudo)
+    if achado := _EMBARALHADO.search(texto):
+        linha = texto.count("\n", 0, achado.start()) + 1
+        mensagem = (
+            f"Há acentos trocados, como '{achado[0]}' perto da linha {linha}. O arquivo pode ter sido aberto e salvo "
+            "com a codificação errada. Confira na origem."
+        )
+        planilha.avisos.append(("acento_embaralhado", mensagem))
     planilha.separador = _detectar_separador(texto)
     leitor = csv.reader(io.StringIO(texto, newline=""), delimiter=planilha.separador, strict=True)
     try:
@@ -131,8 +146,14 @@ def _decodificar(conteudo: bytes) -> tuple[str, str]:
         raise ErroLeitura("O arquivo tem caracteres nulos e parece corrompido. Exporte de novo e reenvie.")
     try:
         return conteudo.decode("utf-8-sig"), "utf-8-sig"
-    except UnicodeDecodeError:
-        pass
+    except UnicodeDecodeError as erro:
+        estragados = conteudo.decode("utf-8", "replace").count("\ufffd")
+        if len(_LETRA_UTF8.findall(conteudo)) > estragados:  # é UTF-8 com defeito, não outro encoding
+            linha = conteudo.count(b"\n", 0, erro.start) + 1
+            raise ErroLeitura(
+                f"O arquivo está em UTF-8, mas tem caracteres estragados; o primeiro fica perto da linha {linha}. "
+                "Exporte de novo e reenvie."
+            ) from erro
     # latin-1 aceita qualquer byte. Na faixa 80-9F ele só produz caractere de controle: ali o
     # arquivo é o cp1252 do Windows, que tem aspas curvas, travessão e euro nessas posições.
     if re.search(rb"[\x80-\x9f]", conteudo):
@@ -175,18 +196,43 @@ def _registros_xlsx(conteudo: bytes, aba: str | None, planilha: Planilha) -> Ite
     except ErroLeitura:
         raise
     except Exception as erro:
-        raise ErroLeitura(
-            "O Excel está corrompido ou protegido por senha. Salve uma cópia e reenvie."
-        ) from erro
+        raise ErroLeitura(_CORROMPIDO) from erro
     if aba and aba not in livro.sheetnames:
         raise ErroLeitura(f"A aba '{aba}' não existe. Abas do arquivo: {', '.join(livro.sheetnames)}.")
-    folha = livro[aba] if aba else livro.worksheets[0]
-    planilha.aba = folha.title
-    if tem_formula:
-        _recusar_formula_sem_valor(conteudo, folha)
-    folha.reset_dimensions()  # a dimensão gravada no arquivo pode mentir e esconder linhas
-    for linha in folha.iter_rows(values_only=True):
-        yield [_texto(v) for v in linha]
+    try:  # o XML de cada aba só é lido aqui
+        folha = livro[aba] if aba else _escolher_aba(livro, planilha)
+        planilha.aba = folha.title
+        if tem_formula:
+            _recusar_formula_sem_valor(conteudo, folha)
+        folha.reset_dimensions()  # a dimensão gravada no arquivo pode mentir e esconder linhas
+        for linha in folha.iter_rows(values_only=True):
+            yield [_texto(v) for v in linha]
+    except ErroLeitura:
+        raise
+    except Exception as erro:
+        raise ErroLeitura(_CORROMPIDO) from erro
+
+
+def _escolher_aba(livro, planilha: Planilha):
+    """Sem aba no contrato, só há uma escolha segura: a única aba visível com dados."""
+
+    def tem_dados(folha) -> bool:
+        folha.reset_dimensions()
+        return any(v not in (None, "") for linha in folha.iter_rows(values_only=True) for v in linha)
+
+    com_dados = [f for f in livro.worksheets if tem_dados(f)]
+    visiveis = [f for f in com_dados if f.sheet_state == "visible"]
+    if len(visiveis) > 1:
+        raise ErroLeitura(
+            f"O arquivo tem {len(visiveis)} abas com dados: {', '.join(f.title for f in visiveis)}. Deixe só a "
+            "certa e reenvie, ou combine o nome da aba no contrato."
+        )
+    if not visiveis:
+        raise ErroLeitura("O arquivo não tem dados em nenhuma aba visível.")
+    if ocultas := [f.title for f in com_dados if f.sheet_state != "visible"]:
+        mensagem = f"Há dados em aba oculta, que não foi lida: {', '.join(ocultas)}."
+        planilha.avisos.append(("aba_oculta_ignorada", mensagem))
+    return visiveis[0]
 
 
 def _inspecionar_zip(conteudo: bytes) -> bool:
@@ -199,25 +245,31 @@ def _inspecionar_zip(conteudo: bytes) -> bool:
                 with z.open(info) as parte:
                     fim = b""
                     while bloco := parte.read(1 << 20):
-                        if re.search(rb"<f[ >/]", fim + bloco):
+                        if _FORMULA.search(fim + bloco):
                             return True
-                        fim = bloco[-3:]
+                        fim = bloco[-64:]
     return False
 
 
-def _recusar_formula_sem_valor(conteudo: bytes, valores) -> None:
-    """Fórmula nunca calculada chega vazia. Melhor recusar do que perder a célula em silêncio."""
-    formulas = load_workbook(io.BytesIO(conteudo), read_only=True, keep_links=False)[valores.title]
-    formulas.reset_dimensions()
-    valores.reset_dimensions()
-    pares = zip(formulas.iter_rows(values_only=True), valores.iter_rows(values_only=True), strict=False)
-    for i, (com_formula, com_valor) in enumerate(pares, start=1):
-        for j, (f, v) in enumerate(zip(com_formula, com_valor, strict=False), start=1):
-            if v is None and f is not None:
-                raise ErroLeitura(
-                    f"A célula {get_column_letter(j)}{i} tem fórmula sem resultado salvo. "
-                    "Abra no Excel, salve e reenvie."
-                )
+def _recusar_formula_sem_valor(conteudo: bytes, folha) -> None:
+    """Fórmula nunca calculada chega vazia. Melhor recusar do que perder a célula em silêncio.
+
+    O XML diz a diferença: resultado vazio de verdade tem t="str" e <v></v>; sem cálculo, falta o valor.
+    """
+    with zipfile.ZipFile(io.BytesIO(conteudo)) as z, z.open(folha._worksheet_path) as parte:
+        for _, elemento in iterparse(parte):
+            nome = elemento.tag.rpartition("}")[2]
+            if nome == "row":
+                elemento.clear()
+            elif nome == "c":
+                filhos = {f.tag.rpartition("}")[2]: f for f in elemento}
+                valor = filhos.get("v")
+                calculada = valor is not None and (valor.text or elemento.get("t") == "str")
+                if "f" in filhos and not calculada:
+                    raise ErroLeitura(
+                        f"A célula {elemento.get('r', '(sem endereço)')} tem fórmula sem resultado salvo. "
+                        "Abra no Excel, salve e reenvie."
+                    )
 
 
 def _texto(valor) -> str:
@@ -227,7 +279,7 @@ def _texto(valor) -> str:
         case str():
             return valor
         case bool():
-            return "VERDADEIRO" if valor else "FALSO"
+            return TextoLogico("VERDADEIRO" if valor else "FALSO")
         case int():
             return TextoNumerico(valor)
         case float():

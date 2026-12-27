@@ -1,0 +1,18 @@
+contrato: comissoes
+versao: 1
+remetente: time-financeiro
+arquivo: { formatos: [csv, xlsx], max_mb: 20 }
+chave: [recibo]
+periodo: { coluna: pago_em }
+colunas:
+  recibo:     { tipo: texto, obrigatorio: true }
+  cpf:        { tipo: cpf, obrigatorio: true }   # sensível: sai mascarado em todo relatório
+  pago_em:    { tipo: data, formato: "DD/MM/AAAA", obrigatorio: true }
+  comissao:   { tipo: dinheiro_br, obrigatorio: true, min: 0, max: 50000 }
+  situacao:   { tipo: texto, valores: [paga, estornada] }
+  observacao: { tipo: texto }
+  centro:     { tipo: texto }
+politica:
+  max_quarentena_pct: 25
+  chave_repetida: avisar     # o mesmo recibo pode ter mais de uma parcela
+conciliacao: { valor: comissao, grupos: [situacao] }

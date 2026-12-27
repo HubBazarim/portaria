@@ -201,3 +201,19 @@ def test_banco_criado_por_versao_antiga_ganha_as_colunas_novas(destino, vendas):
         assert carregar(novo, lote(vendas, linha("1"))).lote_id == 1
         assert carregar(novo, lote(vendas, linha("1", "2,00"))).lote_id == 2
         assert carregar(novo, lote(vendas, linha("1")), de_novo=True).lote_id == 3
+
+
+def test_cargas_simultaneas_do_mesmo_arquivo_gravam_uma_vez_e_nenhuma_quebra(destino, vendas):
+    from concurrent.futures import ThreadPoolExecutor
+
+    Banco(destino).fechar()
+    r = lote(vendas, *(linha(str(i)) for i in range(50)))
+
+    def gravar(_):
+        with Banco(destino) as outro:
+            return carregar(outro, r)
+
+    with ThreadPoolExecutor(4) as juntas:
+        cargas = list(juntas.map(gravar, range(4)))
+    assert sorted(c.ja_existia for c in cargas) == [False, True, True, True]
+    assert {c.lote_id for c in cargas} == {1}

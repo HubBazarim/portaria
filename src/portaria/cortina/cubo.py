@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from portaria.core.banco import Banco
-from portaria.core.carga import coluna_fisica, visao
+from portaria.core.carga import coluna_fisica, colunas_novas, visao
 from portaria.core.contrato import DINHEIRO, Contrato
 
 MINIMO = 10
@@ -89,7 +89,10 @@ def liberar(
 def montar(banco: Banco, contrato: Contrato) -> Cubo:
     """Única consulta aos dados. Os nomes vêm do contrato; nada que o agente escreve chega aqui."""
     regras = contrato.cortina
-    dimensoes, tipos = tuple(regras.dimensoes), {m: contrato.colunas[m].tipo for m in regras.metricas}
+    # Coluna nova no contrato, ainda sem dado gravado, não é oferecida: responder 0,00 seria inventar.
+    novas = set(colunas_novas(banco, contrato, [*regras.dimensoes, *regras.metricas]))
+    dimensoes = tuple(d for d in regras.dimensoes if d not in novas)
+    tipos = {m: contrato.colunas[m].tipo for m in regras.metricas if m not in novas}
     meses = frozenset(d for d in dimensoes if contrato.colunas[d].tipo == "data")
     partes = []
     for i, d in enumerate(dimensoes):

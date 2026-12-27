@@ -353,6 +353,80 @@ def _excel(vendas: list[dict]) -> tuple[bytes, dict]:
     return _xlsx_estavel(livro), _ficha(len(vendas), "COM_QUARENTENA", erros, avisos)
 
 
+def _comissoes() -> tuple[bytes, dict]:
+    """As regras que vendas não usa: CPF, lista de valores, máximo e o que o Excel muda sozinho."""
+    # CPFs de exemplo, conhecidos em manuais e testes. Nenhum foi sorteado, para não cair no de alguém.
+    cpfs = ["12345678909", "111.444.777-35"]
+    livro = Workbook()
+    livro.active.title = "Comissões"
+    livro.active.append(["recibo", "cpf", "pago_em", "comissao", "situacao", "observacao"])
+    oculta = livro.create_sheet("Rascunho")
+    oculta.append(["não usar"])
+    oculta.sheet_state = "hidden"
+    plantar = {  # linha da planilha -> (coluna, valor, regra, é erro?)
+        3: ("cpf", "123.456.789", "cpf_formato", True),
+        5: ("cpf", "12345678900", "cpf_invalido", True),
+        7: ("comissao", 50000.01, "acima_do_maximo", True),
+        9: ("situacao", "pago", "valor_fora_da_lista", True),
+        11: ("cpf", 1234567890, "cpf_zeros_completados", False),
+        13: ("comissao", 100.1000000001, "dinheiro_arredondado", False),
+        15: ("pago_em", datetime(2026, 11, 5, 14, 30), "hora_descartada", False),
+        17: ("observacao", 7, "texto_veio_como_numero", False),
+        19: ("observacao", datetime(2026, 5, 3), "texto_veio_como_data", False),
+        21: ("observacao", True, "texto_veio_como_logico", False),
+        23: ("recibo", "R0021", "chave_repetida", False),
+    }
+    erros, avisos = [], []
+    for linha in range(2, 32):
+        valores = {
+            "recibo": f"R{linha - 1:04d}",
+            "cpf": cpfs[linha % 2],
+            "pago_em": datetime(2026, 11, linha - 1),
+            "comissao": linha * 10.5,
+            "situacao": "paga",
+            "observacao": "",
+        }
+        if linha in plantar:
+            coluna, valor, regra, erro = plantar[linha]
+            valores[coluna] = valor
+            (erros if erro else avisos).append({"linha": linha, "coluna": coluna, "regra": regra})
+        livro.active.append(list(valores.values()))
+    estrutura = [
+        {"coluna": "", "regra": "aba_oculta_ignorada"},
+        {"coluna": "centro", "regra": "coluna_opcional_ausente"},
+    ]
+    ficha = _ficha(30, "COM_QUARENTENA", erros, avisos, estrutura)
+    return _xlsx_estavel(livro), ficha | {"contrato": "comissoes"}
+
+
+def _recusados(vendas: list[dict]) -> dict[str, tuple[bytes, dict]]:
+    """Um arquivo pequeno para cada motivo que recusa tudo."""
+    linhas = [_texto(v) for v in vendas[:20]]
+
+    def recusa(*regras, erros=(), recebidas=0):
+        estrutura = [{"coluna": coluna, "regra": regra} for regra, coluna in regras]
+        return _ficha(recebidas, "REJEITADO", erros, estrutura=estrutura)
+
+    ruins = [[*x[:4], "a combinar", x[5]] if i < 3 else x for i, x in enumerate(linhas)]
+    erros = [{"linha": i + 2, "coluna": "valor", "regra": "dinheiro_formato"} for i in range(3)]
+    repetida = [[*x[:5], "JoÃ£o PeÃ§anha", x[4]] for x in linhas]
+    return {
+        "recusado_ilegivel.csv": (
+            _csv([CABECALHO, *linhas], ";", "utf-8") + b'"aspas que nunca fecham;1\r\n',
+            recusa(("leitura", "")),
+        ),
+        "recusado_so_cabecalho.csv": (_csv([CABECALHO], ";", "utf-8"), recusa(("sem_linhas", ""))),
+        "recusado_muitos_erros.csv": (
+            _csv([CABECALHO, *ruins], ";", "utf-8"),
+            recusa(("quarentena_acima_do_limite", ""), erros=erros, recebidas=20),
+        ),
+        "recusado_coluna_repetida.csv": (
+            _csv([[*CABECALHO, "Valor"], *repetida], ";", "utf-8"),
+            recusa(("coluna_repetida", "valor"), ("acento_embaralhado", ""), recebidas=20),
+        ),
+    }
+
+
 def _xlsx_estavel(livro: Workbook) -> bytes:
     """O openpyxl grava a hora atual no arquivo; aqui ela vira uma data fixa."""
     bruto, saida = io.BytesIO(), io.BytesIO()
@@ -382,6 +456,8 @@ def gerar(semente: int = SEMENTE) -> dict[str, bytes]:
     arquivos["reenvio_alterado.csv"], gabarito["reenvio_alterado.csv"] = _reenvio(vendas)
     arquivos["clientes.csv"], gabarito["clientes.csv"] = _clientes_rotulados(rnd)
     arquivos["reenvio_com_falta.csv"], gabarito["reenvio_com_falta.csv"] = _reenvio_com_falta(vendas)
+    for nome, (conteudo, ficha) in {"comissoes.xlsx": _comissoes(), **_recusados(vendas)}.items():
+        arquivos[nome], gabarito[nome] = conteudo, ficha
     arquivos["gabarito.json"] = (json.dumps(gabarito, ensure_ascii=False, indent=1) + "\n").encode()
     return arquivos
 

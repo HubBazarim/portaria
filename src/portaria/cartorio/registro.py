@@ -55,7 +55,7 @@ def fechar(banco: Banco, contrato: Contrato, periodo: str, *, refazer: bool = Fa
         raise ErroCartorio(f"O contrato {contrato.contrato} não declara periodo, então não há o que fechar.")
     if not re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", periodo):
         raise ErroCartorio(f"Período '{periodo}' inválido. Use AAAA-MM, como 2027-01.")
-    with banco.transacao():
+    with banco.transacao(contrato.contrato):
         existe = banco.colunas(visao(contrato.contrato))
         numeros = _estado(banco, contrato, periodo) if existe else {}
         if not numeros:
@@ -110,7 +110,7 @@ def _estado(banco: Banco, contrato: Contrato, periodo: str) -> Numeros:
 
 
 def expressao_mes(banco: Banco, contrato: Contrato, origem: str) -> str:
-    if not contrato.periodo:
+    if not contrato.periodo or contrato.periodo.coluna not in banco.colunas(origem):
         return "''"
     coluna = f'"{contrato.periodo.coluna}"'
     # Na visão do PostgreSQL a data já é DATE; nas tabelas e no SQLite é texto ISO.
@@ -124,11 +124,17 @@ def expressao_mes(banco: Banco, contrato: Contrato, origem: str) -> str:
 
 def _somar(banco: Banco, contrato: Contrato, origem: str, filtro: str, valores: tuple) -> dict[str, Numeros]:
     conciliacao = contrato.conciliacao
-    soma = f'SUM(COALESCE("{coluna_fisica(contrato, conciliacao.valor)}", 0))' if conciliacao else "NULL"
+    existentes = banco.colunas(origem)  # uma coluna nova no contrato só aparece aqui depois da primeira carga
+
+    def coluna(nome: str, texto: str, ausente: str) -> str:
+        fisica = coluna_fisica(contrato, nome)
+        return texto.format(f'"{fisica}"') if fisica in existentes else ausente
+
+    soma = coluna(conciliacao.valor, "SUM(COALESCE({}, 0))", "0") if conciliacao else "NULL"
     mes = expressao_mes(banco, contrato, origem)
     saida: dict[str, Numeros] = {}
     for grupo in [None, *(conciliacao.grupos if conciliacao else [])]:
-        rotulo = f"COALESCE(CAST(\"{coluna_fisica(contrato, grupo)}\" AS TEXT), '(vazio)')" if grupo else "''"
+        rotulo = coluna(grupo, "COALESCE(CAST({} AS TEXT), '(vazio)')", "'(vazio)'") if grupo else "''"
         for x in banco.consultar(
             f'SELECT {mes} AS periodo, {rotulo} AS grupo, COUNT(*) AS linhas, {soma} AS soma FROM "{origem}" '
             f"WHERE {filtro} GROUP BY 1, 2 ORDER BY 1, 2",

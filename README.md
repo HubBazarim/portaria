@@ -23,9 +23,9 @@ O que corrigir:
 
 | O que | Resultado | Como reproduzir |
 |---|---|---|
-| Erros plantados encontrados | todos os do [gabarito](samples/gabarito.json), 0 alarme falso | `python -m pytest tests/test_validacao.py -q` |
+| Erros plantados encontrados | todos os do [gabarito](samples/gabarito.json), com as 36 regras, 0 alarme falso | `python -m pytest tests/test_validacao.py -q` |
 | A conta fecha | 802 recebidas = 774 aceitas + 28 em quarentena | `portaria check samples/erros_de_linha.csv -c vendas` |
-| 100 mil linhas (i5-10400F, 16 GB) | CSV 4,1 s · XLSX 17,1 s | `python scripts/medir_tempo.py` |
+| 100 mil linhas (i5-10400F, 16 GB) | CSV 4 a 5 s · XLSX 17 a 21 s | `python scripts/medir_tempo.py` |
 
 O mesmo arquivo enviado duas vezes entra uma só, e uma queda no meio da carga não deixa nada pela metade
 (`python -m pytest tests/test_carga.py -q`).
@@ -62,6 +62,7 @@ depois `samples/reenvio_com_falta.csv`.
 Lote 1 (limpo.csv): R$ 3.630.055,29
   saiu: R$ 0,00 (0 chaves)
   entrou: R$ 0,00 (0 chaves)
+  em quarentena: R$ 0,00 (0 chaves)
   duplicidade: R$ 0,00 (0 chaves)
   valor alterado: +R$ 376,55 (2 chaves)
   fora da janela: R$ 0,00 (0 chaves)
@@ -77,7 +78,11 @@ O que nenhuma categoria explica aparece em "não explicado", nunca é escondido.
 
 `portaria chaves sugerir clientes` une sozinha só CNPJs idênticos. Matriz e filiais (mesma raiz de 8 posições) são
 agrupadas, sem fundir. Nomes parecidos no mesmo município vão para uma fila, e uma pessoa decide em
-`portaria chaves revisar clientes`. Toda união pode ser desfeita. O Power BI lê o resultado na tabela `chave_final`.
+`portaria chaves revisar clientes`. Toda união pode ser desfeita e toda recusa pode ser reaberta, em qualquer ordem.
+Quem foi separado não volta a ficar junto por meio de um terceiro cadastro.
+
+O resultado fica na tabela `chave_final`, que só traz quem foi unido a outro. No Power BI, use junção à esquerda e, onde
+vier vazio, o próprio código do cliente: a junção interna perderia todos os demais.
 
 Medido com `python scripts/medir_chaves.py` em 224 cadastros sintéticos rotulados:
 
@@ -96,7 +101,7 @@ linha também é armadilha e fica no fim da fila. No total, 45 dos 56 repetidos 
 
 `portaria mcp` abre um servidor MCP com `listar_datasets`, `perfil` e `agregar`. O agente recebe somas de grupos com 10
 registros ou mais, nunca linhas, e não escreve SQL. Perguntado sobre vendas por mês, ele recebe `2026-10: 1154488.66`.
-Perguntado por CNPJ, recebe uma recusa. Agregado não é garantia de anonimato: o que protege e o que não protege está em
+Perguntado por CNPJ, recebe uma recusa (`python -m pytest tests/test_cortina.py -q`). Agregado não é garantia de anonimato: o que protege e o que não protege está em
 [docs/cortina.md](docs/cortina.md).
 
 ## Limites
@@ -107,6 +112,9 @@ Perguntado por CNPJ, recebe uma recusa. Agregado não é garantia de anonimato: 
 - Um valor errado no formato certo (R$ 100 no lugar de R$ 1.000) entra. O contrato pode limitar mínimo e máximo.
 - Venda que some do reenvio continua no total até alguém decidir. Se ninguém ler o aviso, um cancelamento passa
   ([D10](DECISIONS.md)).
+- O alerta de mês fechado compara somas e contagens. Duas vendas do mesmo vendedor que trocam de valor entre si não
+  mudam nenhuma das duas, e não geram alerta; `portaria comparar` mostra as duas.
+- Em célula mesclada do Excel só a primeira linha tem o valor; as outras chegam vazias.
 - A unificação de clientes só foi medida em cadastro inventado. A Cortina mostra somas, o que não garante anonimato.
 - A página web não tem login. Ela só atende a própria máquina.
 
@@ -133,19 +141,20 @@ abre em http://127.0.0.1:8000 (se a porta estiver ocupada, defina `PORTARIA_PORT
 |---|---|
 | `portaria init amostra.csv` | rascunho de contrato, para você revisar |
 | `portaria check arq.csv -c vendas` | confere e não grava |
-| `portaria load arq.csv -c vendas` | confere, grava e escreve a devolutiva |
+| `portaria load arq.csv -c vendas` | confere, grava e escreve a devolutiva; `--de-novo` refaz um arquivo que já entrou |
 | `portaria mapear arq.csv -c vendas` | sugere o de-para quando o título de uma coluna mudou |
 | `portaria historico vendas` | lotes recebidos |
 | `portaria fechar vendas 2026-10` | fotografa o mês; mudança depois disso gera alerta |
 | `portaria ausentes 2 --retirar` | tira do total o que faltou no reenvio, com `--devolver` para desfazer |
 | `portaria comparar 1 2` | explica a diferença entre dois lotes e grava o relatório em cascata |
-| `portaria chaves sugerir\|revisar\|decisoes\|desfazer clientes` | acha clientes repetidos, com decisão humana |
+| `portaria chaves sugerir\|revisar\|decisoes\|desfazer\|reabrir clientes` | acha clientes repetidos, com decisão humana |
 | `portaria mcp` | servidor para agentes de IA, só com somas |
-| `portaria serve` | página local |
+| `portaria serve` | página local, no endereço que aparece na tela |
 
-Saída: `0` tudo aceito · `1` há quarentena · `2` lote rejeitado · `3` erro de uso.
+Saída: `0` tudo aceito · `1` há quarentena · `2` lote rejeitado · `3` erro de uso · `4` falha inesperada.
 
 O combinado com quem envia fica em um arquivo YAML: [contracts/vendas.yaml](contracts/vendas.yaml).
+[contracts/comissoes.yaml](contracts/comissoes.yaml) mostra CPF, lista de valores e máximo.
 
 ## Arquitetura
 
@@ -171,7 +180,8 @@ flowchart TD
 nomes e tipos de coluna, nunca valores (há um teste para isso), e nada é gravado sem você aprovar. Com
 `LLM_MODE=off` todo o resto funciona igual.
 
-**Onde ele erra.** Medido em 21 títulos a ligar e 8 armadilhas (`python scripts/avaliar_depara.py`, 27/12/2026):
+**Onde ele erra.** Medido em 21 títulos a ligar e 8 armadilhas (`python scripts/avaliar_depara.py`, 27/12/2026). O
+modelo vem de `OLLAMA_MODEL`; use o nome que aparece em `ollama list`:
 
 | | Certas | Ligou o que não devia |
 |---|---|---|

@@ -9,10 +9,10 @@ from hypothesis import strategies as st
 from portaria.concilia import cascata
 from portaria.concilia.cascata import CATEGORIAS, ErroConciliacao, classificar, comparar, comparar_total
 from portaria.core import devolutiva
-from portaria.core.contrato import Contrato
+from portaria.core.contrato import Contrato, ErroContrato, ler_texto
 from portaria.core.validacao import validar_arquivo, validar_conteudo
 from portaria.servico import receber
-from tests.test_carga import CABECALHO, linha
+from tests.test_carga import CABECALHO, linha, lote
 
 LINHAS = st.lists(
     st.tuples(
@@ -95,6 +95,7 @@ def test_cascata_completa_com_centavos_no_banco(banco, vendas, enviar):
     assert {n: p.valor for n, p in r.passos.items()} == {
         "saiu": -1,
         "entrou": 100_000_007,
+        "em quarentena": 0,
         "duplicidade": 1010,
         "valor alterado": 1,
         "fora da janela": -555,
@@ -149,3 +150,44 @@ def test_contagem_de_chaves_por_categoria():
     b = [(str(i), 100 if i < 3 else 200, "10") for i in range(5)]
     passos = classificar(a, b)
     assert Counter({n: p.chaves for n, p in passos.items() if p.chaves}) == {"valor alterado": 2}
+
+
+def test_linha_em_quarentena_nao_e_dada_como_ausente(banco, vendas):
+    folga = vendas.model_copy(
+        update={"politica": vendas.politica.model_copy(update={"max_quarentena_pct": 100})}
+    )
+    ruim = linha("2", "77,00", data="31/02/2026")
+    receber(banco, lote(folga, linha("1"), linha("2", "77,00")))
+    receber(banco, lote(folga, linha("1"), ruim))
+    receber(banco, lote(folga, linha("1"), ruim, linha("9", "5,00", data="99/99/2026")))
+    ida, volta = comparar(banco, folga, 1, 2), comparar(banco, folga, 2, 1)
+    assert (ida.passos["em quarentena"].valor, ida.passos["saiu"].chaves) == (-7700, 0)
+    assert (volta.passos["em quarentena"].valor, volta.passos["entrou"].chaves) == (7700, 0)
+    assert (ida.nao_explicado, volta.nao_explicado) == (0, 0)
+    assert "1 linha em quarentena (R$ 77,00)" in cascata.texto(ida)
+
+
+def test_venda_de_valor_zero_que_saiu_e_contada(banco, vendas):
+    receber(banco, lote(vendas, linha("1"), linha("2", "0,00")))
+    receber(banco, lote(vendas, linha("1")))
+    saiu = comparar(banco, vendas, 1, 2).passos["saiu"]
+    assert (saiu.valor, saiu.chaves) == (0, 1)
+
+
+def test_documento_na_chave_sai_mascarado(banco):
+    c = ler_texto(
+        "contrato: folha\nversao: 1\nremetente: rh\nchave: [cpf]\ncolunas:\n"
+        "  cpf: { tipo: cpf, obrigatorio: true }\n  valor: { tipo: dinheiro_br }\n"
+        "conciliacao: { valor: valor }\n"
+    )
+    for corpo in (b"cpf;valor\n12345678909;1,00\n11144477735;2,00\n", b"cpf;valor\n12345678909;1,00\n"):
+        r = receber(banco, validar_conteudo(corpo, "a.csv", c))
+    (detalhe,) = comparar(banco, c, 1, 2).detalhes
+    assert detalhe.chave == "***35"
+    assert [a["chave"] for a in r.devolutiva.ausentes] == ["***35"]
+    with pytest.raises(ErroContrato, match="sensível"):
+        ler_texto(
+            "contrato: folha\nversao: 1\nremetente: rh\nchave: [cpf]\ncolunas:\n"
+            "  cpf: { tipo: cpf, obrigatorio: true }\n  valor: { tipo: dinheiro_br }\n"
+            "conciliacao: { valor: valor, grupos: [cpf] }\n"
+        )

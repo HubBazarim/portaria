@@ -60,6 +60,12 @@ def criar_app() -> FastAPI:
     async def banco_fora(_: Request, erro: ErroBanco):
         return PlainTextResponse(str(erro), 503)
 
+    @app.exception_handler(Exception)
+    async def inesperado(_: Request, erro: Exception):
+        return PlainTextResponse(
+            f"Erro inesperado ({type(erro).__name__}). Veja o terminal da Portaria.", 500
+        )
+
     def pagina_inicial(erro: str = "", codigo: int = 200) -> HTMLResponse:
         with Banco(config.banco()) as banco:
             lotes = historico(banco, limite=20)
@@ -98,7 +104,7 @@ def criar_app() -> FastAPI:
             return pagina_inicial("Escolha um arquivo antes de enviar.", 400)
         # Lê um byte além do limite: basta para o validador recusar sem guardar o resto.
         conteudo = arquivo.file.read(int(c.arquivo.max_mb * 1024 * 1024) + 1)
-        resultado = validar_conteudo(conteudo, arquivo.filename, c)
+        resultado = validar_conteudo(conteudo, arquivo.filename, c, arquivo.size)
         if acao == "conferir":
             return relatorio(devolutiva.de_resultado(resultado))
         with Banco(config.banco()) as banco:

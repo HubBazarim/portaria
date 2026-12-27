@@ -8,7 +8,9 @@
 {% if d.lote_id %}· lote {{ d.lote_id }}{% else %}· prévia, nada foi gravado{% endif %}</p>
 {% if d.reenvio %}<p><strong>Este arquivo já tinha entrado.</strong> Nada foi gravado de novo; abaixo está o registro original.</p>
 {% if d.superadas %}<p class="COM_QUARENTENA"><strong>{{ d.superadas | milhar }} linhas dele têm versão mais nova ou foram retiradas.</strong>
-É a mais nova que vale. Para voltar a este arquivo, envie de novo e marque "Fazer valer de novo".</p>{% endif %}{% endif %}
+É a mais nova que vale. Para voltar a este arquivo, envie de novo e marque "Fazer valer de novo".</p>{% endif %}
+{% if d.versao_anterior %}<p class="COM_QUARENTENA"><strong>O contrato mudou desde então.</strong>
+O arquivo entrou com a versão {{ d.versao_anterior }}. Para conferir com a versão atual, envie de novo e marque "Fazer valer de novo".</p>{% endif %}{% endif %}
 <p class="conta">
   <span><b>{{ d.recebidas | milhar }}</b>recebidas</span><span class="sinal">=</span>
   <span><b>{{ d.aceitas | milhar }}</b>aceitas</span><span class="sinal">+</span>

@@ -28,11 +28,14 @@ diante) e os demais têm letras.
 ## D06 · cp1252 entre utf-8-sig e latin-1 — padrão
 A SPEC manda tentar `utf-8-sig` e depois `latin-1`. O Excel em português grava em cp1252, e o latin-1
 transformaria travessão, aspas curvas e euro em caracteres invisíveis, sem erro. Quando o arquivo usa
-essas posições, a leitura registra `cp1252`; nos demais casos continua `latin-1`.
+essas posições, a leitura registra `cp1252`; nos demais casos continua `latin-1`. UTF-8 com poucos bytes estragados é
+recusado, com o número da linha: cair em `latin-1` trocaria todos os acentos do arquivo. Acento já trocado na origem
+("JÃºlia") entra com aviso.
 
 ## D07 · Fórmula sem resultado salvo recusa o arquivo — padrão
 Com `data_only=True`, uma fórmula nunca calculada chega vazia. Em coluna opcional ela sumiria sem
-rastro, então o arquivo é recusado com o endereço da célula.
+rastro, então o arquivo é recusado com o endereço da célula. Fórmula calculada que deu vazio é aceita: o XML distingue
+"sem resultado" de "resultado vazio". A busca vale também para programas que gravam o XML com prefixo (`<x:f>`).
 
 ## D08 · O que acontece com chave repetida no mesmo arquivo — padrão
 Cópia exata: a primeira linha entra e as demais vão para a quarentena. Mesma chave com dados
@@ -64,8 +67,10 @@ retirada que volta em outro arquivo vale de novo. Em mês fechado, retirar gera 
 arquivos só com novidades usa `politica: { linha_ausente: ignorar }`. Não há retirada automática. Contrato sem chave
 não tem como comparar: a visão mostra a soma de todos os lotes.
 
-**Voltar ao arquivo antigo.** Reenviar a versão 1 depois da 2 dava "já entrou" e deixava valendo a 2. Agora avisa, e
-`--de-novo` (ou a caixa na página) faz a versão antiga valer outra vez.
+**Processar de novo um arquivo que já entrou.** O mesmo arquivo não entra duas vezes, com duas exceções em que a recusa
+esconderia algo: um envio mais novo passou por cima dele, ou o contrato mudou de versão. A Portaria avisa, e só
+`--de-novo` (ou a caixa na página) grava outra vez. O lote novo substitui o antigo, sem somar em dobro. Em contrato sem
+chave isso não é oferecido, porque somaria.
 
 ## D11 · `.env` com senha para o Docker — padrão
 O compose não sobe sem `POSTGRES_PASSWORD`. Uma senha de exemplo no arquivo seria um segredo no código.
@@ -85,7 +90,7 @@ fechado não repete alerta antigo. Refazer um fechamento guarda o anterior.
 ## D15 · Como a conciliação decide a categoria — padrão
 Na mesma chave, primeiro conta o que mudou no valor; o que resta é "fora da janela". "Duplicidade" só vale
 quando os valores são os mesmos e muda apenas quantas vezes aparecem: linha extra com valor novo é "valor
-alterado". Os totais vêm de uma consulta separada da classificação, para que um erro nela apareça como sobra.
+alterado". Venda que veio, mas está em quarentena em um dos lotes, é "em quarentena", e não "saiu". Os totais vêm de uma consulta separada da classificação, para que um erro nela apareça como sobra.
 
 ## D16 · Splink fora por enquanto — padrão
 Em 224 cadastros, regras e `difflib` resolvem e cada sugestão se explica em uma frase. Splink entra se um cadastro
@@ -98,8 +103,24 @@ As 14 sugestões erradas por nome parecido são os "II" plantados como armadilha
 ## D18 · Cubo mínimo na Cortina — padrão
 Esconder só os grupos pequenos de cada resposta não basta: total menos os grupos visíveis revela o escondido. Por
 isso toda resposta sai do mesmo cubo, já sem as combinações pequenas. O custo: com muitas dimensões, mais dados ficam
-de fora, e o total pode ser menor que o real. A resposta avisa com `parcial: true`.
+de fora, e o total pode ser menor que o real. A resposta avisa com `parcial: true`. O contrato precisa de chave e não
+pode aceitar chave repetida: sem isso, uma venda reenviada dez vezes pareceria um grupo de dez.
 
 ## D19 · Exportar em ODCS fica para depois da v1.4 — padrão
 A seção 4 da SPEC pede "se couber" e a seção 11 lista a exportação entre os próximos passos. O contrato tem poucas
 chaves e nomes diretos, então a conversão pode ser feita depois sem mudar o formato atual.
+
+## D20 · Uniões de clientes guardam o par decidido, não o resultado — corrigida em 27/12/2026
+Até a v1.4 o banco guardava as raízes do momento. Com duas uniões encadeadas, desfazer a primeira deixava outra que
+ninguém tinha aprovado. Agora os grupos são calculados a partir dos pares em vigor: desfazer X é o mesmo que nunca ter
+aprovado X. Par recusado, par desfeito e matriz com filial não podem ficar juntos nem por meio de um terceiro cadastro;
+a sugestão que faria isso sai da fila, e a tela diz quantas saíram. Se alguém separou cadastros de um CNPJ, a
+ferramenta para de unir sozinha aquele CNPJ e pergunta.
+
+## D21 · Mais de uma aba com dados recusa o arquivo — padrão
+Sem `arquivo.aba` no contrato, ler só a primeira aba deixaria um mês inteiro de fora sem ninguém saber. O arquivo é
+recusado e a mensagem lista as abas. Aba oculta não é lida, e isso é avisado.
+
+## D22 · Falha inesperada sai com 4 — padrão
+A SPEC define 0, 1, 2 e 3. Um erro não previsto saía com 1, que quer dizer "aceito em parte", e uma automação seguiria
+em frente sem nada gravado. `PORTARIA_DEPURAR=1` mostra o detalhe.

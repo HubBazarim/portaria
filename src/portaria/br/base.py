@@ -16,6 +16,12 @@ class TextoData(str):
     __slots__ = ()
 
 
+class TextoLogico(str):
+    """VERDADEIRO ou FALSO, de uma célula que o Excel guardava como valor lógico."""
+
+    __slots__ = ()
+
+
 @dataclass(frozen=True)
 class Aviso:
     regra: str

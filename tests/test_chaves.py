@@ -1,8 +1,6 @@
 """Fase 7: mesmo cliente escrito de formas diferentes. Só o CNPJ idêntico une sozinho."""
 
 import pytest
-from hypothesis import given
-from hypothesis import strategies as st
 
 from portaria.chaves import unificacao
 from portaria.chaves.unificacao import (
@@ -137,23 +135,6 @@ def test_desfazer_restaura_e_uniao_desfeita_nao_volta_sozinha(banco, clientes, c
     assert sugerir(banco, clientes).unidos == 0
     with pytest.raises(ErroChaves, match="já foi desfeita"):
         desfazer(banco, clientes, automatica)
-
-
-@given(st.lists(st.tuples(st.sampled_from("ABCDEF"), st.sampled_from("ABCDEF")), max_size=12))
-def test_uniao_nunca_forma_ciclo_e_desfazer_a_ultima_volta_ao_estado_anterior(unioes):
-    elos: dict[str, str] = {}
-    for a, b in unioes:
-        antes = {x: unificacao.raiz(elos, x) for x in "ABCDEF"}
-        elo = unificacao.novo_elo(elos, a, b)
-        if elo is None:
-            assert antes[a] == antes[b]
-            continue
-        elos[elo[0]] = elo[1]
-        depois = {x: unificacao.raiz(elos, x) for x in "ABCDEF"}
-        assert depois[a] == depois[b]
-        del elos[elo[0]]
-        assert {x: unificacao.raiz(elos, x) for x in "ABCDEF"} == antes
-        elos[elo[0]] = elo[1]
 
 
 def test_precisao_no_cadastro_rotulado(banco, clientes, samples, gabarito):

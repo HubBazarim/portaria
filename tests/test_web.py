@@ -144,3 +144,16 @@ def test_formulario_da_propria_pagina_passa_e_origem_escondida_nao(cliente, samp
         origem = origem.replace("testserver", host)
         r = cliente.post("/enviar", data=dados, files=arquivo, headers={"origin": origem})
         assert r.status_code == codigo, origem
+
+
+def test_arquivo_grande_mostra_o_tamanho_de_verdade(cliente, pasta):
+    contrato = pasta / "contracts" / "vendas.yaml"
+    contrato.write_text(
+        contrato.read_text(encoding="utf-8").replace("max_mb: 20", "max_mb: 1"), encoding="utf-8"
+    )
+    r = cliente.post(
+        "/enviar",
+        data={"contrato": "vendas", "acao": "conferir"},
+        files={"arquivo": ("grande.csv", b"x" * (3 * 1024 * 1024))},
+    )
+    assert "tem 3,0 MB e o limite deste contrato é 1 MB" in r.text

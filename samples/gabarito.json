@@ -903,5 +903,156 @@
     "valor": 707480
    }
   ]
+ },
+ "comissoes.xlsx": {
+  "contrato": "comissoes",
+  "status": "COM_QUARENTENA",
+  "linhas_recebidas": 30,
+  "linhas_em_quarentena": 4,
+  "erros": [
+   {
+    "linha": 3,
+    "coluna": "cpf",
+    "regra": "cpf_formato"
+   },
+   {
+    "linha": 5,
+    "coluna": "cpf",
+    "regra": "cpf_invalido"
+   },
+   {
+    "linha": 7,
+    "coluna": "comissao",
+    "regra": "acima_do_maximo"
+   },
+   {
+    "linha": 9,
+    "coluna": "situacao",
+    "regra": "valor_fora_da_lista"
+   }
+  ],
+  "avisos": [
+   {
+    "linha": 11,
+    "coluna": "cpf",
+    "regra": "cpf_zeros_completados"
+   },
+   {
+    "linha": 13,
+    "coluna": "comissao",
+    "regra": "dinheiro_arredondado"
+   },
+   {
+    "linha": 15,
+    "coluna": "pago_em",
+    "regra": "hora_descartada"
+   },
+   {
+    "linha": 17,
+    "coluna": "observacao",
+    "regra": "texto_veio_como_numero"
+   },
+   {
+    "linha": 19,
+    "coluna": "observacao",
+    "regra": "texto_veio_como_data"
+   },
+   {
+    "linha": 21,
+    "coluna": "observacao",
+    "regra": "texto_veio_como_logico"
+   },
+   {
+    "linha": 23,
+    "coluna": "recibo",
+    "regra": "chave_repetida"
+   }
+  ],
+  "estrutura": [
+   {
+    "coluna": "",
+    "regra": "aba_oculta_ignorada"
+   },
+   {
+    "coluna": "centro",
+    "regra": "coluna_opcional_ausente"
+   }
+  ]
+ },
+ "recusado_ilegivel.csv": {
+  "contrato": "vendas",
+  "status": "REJEITADO",
+  "linhas_recebidas": 0,
+  "linhas_em_quarentena": 0,
+  "erros": [],
+  "avisos": [],
+  "estrutura": [
+   {
+    "coluna": "",
+    "regra": "leitura"
+   }
+  ]
+ },
+ "recusado_so_cabecalho.csv": {
+  "contrato": "vendas",
+  "status": "REJEITADO",
+  "linhas_recebidas": 0,
+  "linhas_em_quarentena": 0,
+  "erros": [],
+  "avisos": [],
+  "estrutura": [
+   {
+    "coluna": "",
+    "regra": "sem_linhas"
+   }
+  ]
+ },
+ "recusado_muitos_erros.csv": {
+  "contrato": "vendas",
+  "status": "REJEITADO",
+  "linhas_recebidas": 20,
+  "linhas_em_quarentena": 3,
+  "erros": [
+   {
+    "linha": 2,
+    "coluna": "valor",
+    "regra": "dinheiro_formato"
+   },
+   {
+    "linha": 3,
+    "coluna": "valor",
+    "regra": "dinheiro_formato"
+   },
+   {
+    "linha": 4,
+    "coluna": "valor",
+    "regra": "dinheiro_formato"
+   }
+  ],
+  "avisos": [],
+  "estrutura": [
+   {
+    "coluna": "",
+    "regra": "quarentena_acima_do_limite"
+   }
+  ]
+ },
+ "recusado_coluna_repetida.csv": {
+  "contrato": "vendas",
+  "status": "REJEITADO",
+  "linhas_recebidas": 20,
+  "linhas_em_quarentena": 0,
+  "erros": [],
+  "avisos": [],
+  "estrutura": [
+   {
+    "coluna": "",
+    "regra": "acento_embaralhado"
+   },
+   {
+    "coluna": "valor",
+    "regra": "coluna_repetida"
+   }
+  ]
  }
 }

@@ -217,15 +217,16 @@ def test_segunda_carga_no_meio_da_primeira_espera_e_responde_que_ja_entrou(desti
 
         def depois(self, banco, lote_id): ...
 
-    def gravar(nome, acompanhante=None):
-        with Banco(destino) as outro:
-            cargas[nome] = carregar(outro, r, acompanhante)
+    def primeira():
+        with Banco(destino) as uma:
+            cargas["primeira"] = carregar(uma, r, Demora())
 
-    primeira = threading.Thread(target=gravar, args=("primeira", Demora()))
-    primeira.start()
-    assert no_meio.wait(10)
-    gravar("segunda")
-    primeira.join()
+    with Banco(destino) as outra:  # já aberta: abrir o banco também espera, e as duas não se encontrariam
+        em_paralelo = threading.Thread(target=primeira)
+        em_paralelo.start()
+        assert no_meio.wait(10)
+        cargas["segunda"] = carregar(outra, r)
+        em_paralelo.join()
     assert [(cargas[n].lote_id, cargas[n].ja_existia) for n in ("primeira", "segunda")] == [
         (1, False),
         (1, True),

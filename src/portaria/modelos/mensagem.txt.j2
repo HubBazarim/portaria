@@ -28,6 +28,12 @@ Confirme, por favor:
 {% for f in d.faltas %}
   - {{ f | falta }}
 {% endfor %}
+{% for o in d.encolheram[:20] %}
+  - {{ o.mensagem | plano }} Faltou alguma linha no arquivo?
+{% endfor %}
+{% if d.encolheram | length > 20 %}
+  ... e mais {{ (d.encolheram | length - 20) | milhar }} na mesma situação.
+{% endif %}
 {% if d.estrutura %}
 
 Por que o arquivo foi recusado:

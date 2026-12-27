@@ -349,3 +349,14 @@ def test_coluna_nova_sem_dados_nao_e_oferecida_e_erro_inesperado_vai_para_o_log(
     r = chamar(Cortina(destino, tmp_path / "c", 100, log), ("perfil", {"dataset": "vendas_mensais"}))
     assert r.is_error and "detalhe interno" not in tudo(r)
     assert "erro inesperado: RuntimeError" in log.read_text(encoding="utf-8")
+
+
+def test_exemplo_do_readme(banco, vendas, cortina, samples):
+    receber(banco, validar_arquivo(samples / "limpo.csv", vendas))
+    por_mes, por_cnpj = chamar(
+        cortina(),
+        ("agregar", {"dataset": "vendas_mensais", "metrica": "soma_valor", "por": ["data_venda"]}),
+        ("agregar", {"dataset": "vendas_mensais", "metrica": "soma_valor", "por": ["cnpj"]}),
+    )
+    assert "1154488.66" in tudo(por_mes)
+    assert por_cnpj.is_error

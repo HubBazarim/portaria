@@ -105,18 +105,37 @@ def test_utf8_com_byte_estragado_e_recusado_e_diz_a_linha():
     assert (r.status, "linha 3" in r.estrutura[0].mensagem) == ("REJEITADO", True)
 
 
-@pytest.mark.parametrize("dados", ["id;x\n1;JÃºlia\n".encode(), "id;x\n1;Júlia\n2;ok ".encode() + b"\xff\n"])
+@pytest.mark.parametrize(
+    "dados",
+    [
+        "id;x\n1;JÃºlia\n".encode(),
+        "id;x\n1;Júlia\n2;ok ".encode() + b"\xff\n",
+        *(
+            f"id;x\n1;{certo.encode().decode('cp1252')}\n".encode()
+            for certo in ("SÃO", "JOSÉ", "Nº 5", "JÓIA", "MAÇÃ")
+        ),
+        "id;x\n1;S\ufffdO PAULO\n".encode(),
+    ],
+)
 def test_acento_embaralhado_e_avisado(dados):
     r = validar_conteudo(dados, "a.csv", TEXTO)
     assert (r.status, regras(r)) == ("ACEITO", ["acento_embaralhado"])
     assert "linha 2" in r.estrutura[0].mensagem
 
 
-@pytest.mark.parametrize("texto", ["AÇÃO Nº 5", "“MAÇÔ", "JOÃO E IRMÃ", "São João; já é"])
+@pytest.mark.parametrize(
+    "texto", ["AÇÃO Nº 5", "“MAÇÔ", "JOÃO E IRMÃ", "São João; já é", "MAÇÖVERDE", "IRMÃ… E Cº", "ÂNGELA Â"]
+)
 @pytest.mark.parametrize("encoding", ["utf-8", "cp1252"])
 def test_acento_certo_nao_gera_alarme_falso(texto, encoding):
     r = validar_conteudo(f'id;x\n1;"{texto}"\n'.encode(encoding), "a.csv", TEXTO)
     assert (r.status, regras(r), r.linhas[0].valores[1]) == ("ACEITO", [], texto)
+
+
+def test_acento_embaralhado_dentro_do_excel_tambem_e_avisado():
+    r = validar_conteudo(livro(["id", "x"], ["1", "certo"], ["2", "SÃƒO"]), "a.xlsx", TEXTO)
+    assert (r.status, regras(r)) == ("ACEITO", ["acento_embaralhado"])
+    assert "linha 3" in r.estrutura[0].mensagem
 
 
 def test_contrato_em_ansi_nao_quebra_nem_esconde_os_outros(pasta):

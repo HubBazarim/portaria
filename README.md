@@ -53,6 +53,10 @@ FALTOU em 2026-10: 3 linhas que vieram antes não estão neste arquivo (R$ 20.60
 `portaria ausentes 2 --retirar` tira do total e `--devolver` desfaz. Para ver acontecer, carregue `samples/limpo.csv` e
 depois `samples/reenvio_com_falta.csv`.
 
+Há contratos em que a chave se repete, como um recibo pago em duas parcelas. Neles o envio novo troca todas as linhas
+daquela chave. Se vier uma a menos, ela sai do total, e a Portaria avisa com o antes e o depois
+(`samples/comissoes_sem_parcela.csv`, depois de `samples/comissoes.xlsx`).
+
 ### Por que os dois totais não batem (v1.2)
 
 `portaria comparar 1 2` explica a diferença entre duas entregas, chave por chave. Com as amostras `limpo.csv` e
@@ -78,10 +82,14 @@ O que nenhuma categoria explica aparece em "não explicado", nunca é escondido.
 
 `portaria chaves sugerir clientes` une sozinha só CNPJs idênticos. Matriz e filiais (mesma raiz de 8 posições) são
 agrupadas, sem fundir. Nomes parecidos no mesmo município vão para uma fila, e uma pessoa decide em
-`portaria chaves revisar clientes`. Toda união pode ser desfeita e toda recusa pode ser reaberta, em qualquer ordem.
+`portaria chaves revisar clientes`. Toda união pode ser desfeita e toda separação pode ser reaberta, em qualquer ordem.
 Quem foi separado não volta a ficar junto por meio de um terceiro cadastro.
 
-O resultado fica na tabela `chave_final`, que só traz quem foi unido a outro. No Power BI, use junção à esquerda e, onde
+Se um CNPJ é corrigido no cadastro e deixa de ser igual, o próximo `chaves sugerir` desliga a união automática e põe o
+par na fila. União aprovada por uma pessoa não é desligada: a ferramenta avisa que os CNPJs não combinam mais.
+
+O resultado fica na tabela `chave_final`, refeita a cada carga do cadastro e a cada decisão. Ela só traz quem foi unido a
+outro. No Power BI, use junção à esquerda e, onde
 vier vazio, o próprio código do cliente: a junção interna perderia todos os demais.
 
 Medido com `python scripts/medir_chaves.py` em 224 cadastros sintéticos rotulados:
@@ -101,7 +109,7 @@ linha também é armadilha e fica no fim da fila. No total, 45 dos 56 repetidos 
 
 `portaria mcp` abre um servidor MCP com `listar_datasets`, `perfil` e `agregar`. O agente recebe somas de grupos com 10
 registros ou mais, nunca linhas, e não escreve SQL. Perguntado sobre vendas por mês, ele recebe `2026-10: 1154488.66`.
-Perguntado por CNPJ, recebe uma recusa (`python -m pytest tests/test_cortina.py -q`). Agregado não é garantia de anonimato: o que protege e o que não protege está em
+Perguntado por CNPJ, recebe uma recusa. Os dois casos estão em `python -m pytest tests/test_cortina.py -q -k readme`. Agregado não é garantia de anonimato: o que protege e o que não protege está em
 [docs/cortina.md](docs/cortina.md).
 
 ## Limites
@@ -112,6 +120,8 @@ Perguntado por CNPJ, recebe uma recusa (`python -m pytest tests/test_cortina.py 
 - Um valor errado no formato certo (R$ 100 no lugar de R$ 1.000) entra. O contrato pode limitar mínimo e máximo.
 - Venda que some do reenvio continua no total até alguém decidir. Se ninguém ler o aviso, um cancelamento passa
   ([D10](DECISIONS.md)).
+- A chave, a coluna de valor e a de período de um contrato não podem mudar depois que há dados: a carga é recusada, porque
+  o total antigo mudaria junto. O caminho é outro nome de contrato ([D24](DECISIONS.md)).
 - O alerta de mês fechado compara somas e contagens. Duas vendas do mesmo vendedor que trocam de valor entre si não
   mudam nenhuma das duas, e não geram alerta; `portaria comparar` mostra as duas.
 - Em célula mesclada do Excel só a primeira linha tem o valor; as outras chegam vazias.

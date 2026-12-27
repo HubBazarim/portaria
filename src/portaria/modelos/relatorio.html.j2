@@ -26,13 +26,15 @@
 </p>
 {{ cancela(d.aceitas, d.quarentena, d.status, grande=True) }}
 {% if web is defined %}
-{% if d.status != "ACEITO" or d.alertas or abertas or d.avisos %}
+{% if d.status != "ACEITO" or d.alertas or abertas or d.encolheram or d.avisos %}
 <section class="fazer folha"><h2>O que fazer agora</h2><ol>
 {% if d.status == "REJEITADO" %}<li><p>Peça a {{ d.remetente }} a correção do arquivo. Nada entrou no banco.</p><p class="ir"><a href="#motivos">Ver o motivo</a>{% if not previa %}<a href="#mensagem">Copiar a mensagem pronta</a>{% endif %}</p></li>
 {% elif d.erros %}<li><p>Peça a {{ d.remetente }} a correção de {{ d.quarentena | milhar }} {{ "linha" if d.quarentena == 1 else "linhas" }}. {% if previa %}As outras {{ d.aceitas | milhar }} podem entrar.{% else %}As outras {{ d.aceitas | milhar }} já estão no banco.{% endif %}</p><p class="ir"><a href="#corrigir">Ver o que corrigir</a>{% if not previa %}<a href="#mensagem">Copiar a mensagem pronta</a><a href="/lotes/{{ d.lote_id }}/quarentena.csv">Baixar a lista em CSV</a>{% endif %}</p></li>
 {% endif %}
 {% if d.alertas %}<li><p>Confirme se a mudança em {% for p in d.fechados %}{{ p | mes }}{{ ", " if not loop.last }}{% endfor %} foi intencional. O período já estava fechado.</p><p class="ir"><a href="#fechado">Ver o que mudou</a></p></li>{% endif %}
-{% if abertas %}{% set n = abertas | sum(attribute="faltaram") %}<li><p>Decida sobre {{ n | milhar }} {{ "linha que veio" if n == 1 else "linhas que vieram" }} antes e não {{ "está" if n == 1 else "estão" }} neste arquivo.</p><p class="ir"><a href="#faltas">Ver e decidir</a></p></li>{% endif %}
+{% if abertas %}{% set n = abertas | sum(attribute="abertas") %}<li><p>Decida sobre {{ n | milhar }} {{ "linha que veio" if n == 1 else "linhas que vieram" }} antes e não {{ "está" if n == 1 else "estão" }} neste arquivo.</p><p class="ir"><a href="#faltas">Ver e decidir</a></p></li>{% endif %}
+
+{% if d.encolheram %}{% set n = d.encolheram | length %}<li><p>Confirme {{ n | milhar }} {{ "item que veio" if n == 1 else "itens que vieram" }} com menos linhas que antes. As que não vieram já saíram do total.</p><p class="ir"><a href="#encolheram">Ver quais</a></p></li>{% endif %}
 {% if d.avisos and d.status != "REJEITADO" %}<li><p>Confira {{ d.avisos | length | milhar }} {{ "ponto que não impede" if d.avisos | length == 1 else "pontos que não impedem" }} a entrada.</p><p class="ir"><a href="#avisos">Ver os avisos</a></p></li>{% endif %}
 </ol></section>
 {% elif not d.reenvio %}
@@ -71,12 +73,18 @@
 <p class="sub">Faltar não prova cancelamento. Confirme com quem enviou; a retirada pode ser desfeita.{% if d.erros %} Este arquivo tem linhas em quarentena: veja se não são elas.{% endif %}</p>
 <ul class="faltas folha">{% for f in d.faltas %}
 <li><h3>{{ (f.periodo | mes | capitalize) or "Todo o arquivo" }}</h3>
-<p>{{ "Faltou" if f.faltaram == 1 else "Faltaram" }} {{ f.faltaram | milhar }} e vieram {{ f.vieram | milhar }}.{% if f.valor is not none %} As que faltaram somam <strong>{{ f.valor | reais }}</strong> e {{ "estão fora do total" if f.decidida else "continuam no total" }}.{% endif %}</p>
-{% if f.parcial %}<p class="ponto"><strong>Faltou mais do que veio: o arquivo parece incompleto.</strong></p>{% endif %}
-<details><summary>Ver as linhas</summary><ul>{% for x in f.linhas[:200] %}<li>{{ x.chave }}{% if x.valor is not none %}, {{ x.valor | reais }}{% endif %}</li>{% endfor %}</ul>{% if f.faltaram > 200 %}<p class="sub">Mostrando 200 de {{ f.faltaram | milhar }}.</p>{% endif %}</details>
-{% if web is defined %}<form method="post" action="/lotes/{{ d.lote_id }}/ausentes"><input type="hidden" name="periodo" value="{{ f.periodo }}">
+<p>{{ "Faltou" if f.faltaram == 1 else "Faltaram" }} {{ f.faltaram | milhar }} e vieram {{ f.vieram | milhar }}.{% if f.valor is not none %} {{ "A que faltou vale" if f.faltaram == 1 else "As que faltaram somam" }} <strong>{{ f.valor | reais }}</strong>.{% endif %} {{ f.situacao }}</p>
+{% if f.parcial and f.abertas %}<p class="ponto"><strong>Faltou mais do que veio: o arquivo parece incompleto.</strong></p>{% endif %}
+<details><summary>Ver as linhas</summary><ul>{% for x in f.linhas[:200] %}<li>{{ x.chave }}{% if x.valor is not none %}, {{ x.valor | reais }}{% endif %}{% if x.voltou_em %} (voltou no lote {{ x.voltou_em }}){% elif x.retirada and f.abertas %} (retirada){% endif %}</li>{% endfor %}</ul>{% if f.faltaram > 200 %}<p class="sub">Mostrando 200 de {{ f.faltaram | milhar }}.</p>{% endif %}</details>
+{% if web is defined and f.voltaram < f.faltaram %}<form method="post" action="/lotes/{{ d.lote_id }}/ausentes"><input type="hidden" name="periodo" value="{{ f.periodo }}">
 {% if f.decidida %}<button name="acao" value="devolver">Devolver ao total</button>{% else %}<button name="acao" value="retirar">Foram canceladas: retirar do total</button>{% endif %}</form>{% endif %}</li>
 {% endfor %}</ul>
+{% endif %}
+{% if d.encolheram %}
+<h2 id="encolheram">Vieram com menos linhas que antes</h2>
+<p class="sub">Confirme com quem enviou. Se faltou linha, peça o arquivo completo e grave de novo.</p>
+<ul>{% for o in d.encolheram[:200] %}<li>{{ o.mensagem }}</li>{% endfor %}</ul>
+{% if d.encolheram | length > 200 %}<p class="sub">Mostrando 200 de {{ d.encolheram | length | milhar }}.</p>{% endif %}
 {% endif %}
 {% if d.avisos %}
 <h2 id="avisos">{{ "Também notamos" if d.status == "REJEITADO" else "Entrou, mas vale conferir" }}</h2>

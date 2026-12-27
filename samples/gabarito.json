@@ -979,6 +979,29 @@
    }
   ]
  },
+ "comissoes_sem_parcela.csv": {
+  "contrato": "comissoes",
+  "status": "ACEITO",
+  "linhas_recebidas": 29,
+  "linhas_em_quarentena": 0,
+  "erros": [],
+  "avisos": [],
+  "estrutura": [
+   {
+    "coluna": "centro",
+    "regra": "coluna_opcional_ausente"
+   }
+  ],
+  "menos_linhas_na_chave": [
+   {
+    "recibo": "R0021",
+    "tinha": 2,
+    "veio": 1,
+    "antes": 47250,
+    "agora": 23100
+   }
+  ]
+ },
  "recusado_ilegivel.csv": {
   "contrato": "vendas",
   "status": "REJEITADO",

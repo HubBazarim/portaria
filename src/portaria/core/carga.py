@@ -1,5 +1,6 @@
 """Grava um lote validado, inteiro ou nada. O mesmo arquivo nunca entra duas vezes."""
 
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
@@ -11,6 +12,10 @@ from .contrato import DINHEIRO, Contrato, esconder
 from .validacao import Ocorrencia, Resultado
 
 _SEPARADOR = "\x1f"
+
+
+class ContratoMudou(ErroBanco):
+    """Com o contrato novo, linhas gravadas com o antigo sairiam do total sem ninguém pedir."""
 
 
 @dataclass(frozen=True)
@@ -107,6 +112,7 @@ def carregar(
         _ocorrencias(banco, "quarentena", lote_id, [*graves, *resultado.erros])
         _ocorrencias(banco, "aviso", lote_id, [*leves, *resultado.avisos])
         if resultado.status != "REJEITADO":
+            _conferir_base(banco, contrato)
             if acompanhante:
                 acompanhante.antes(banco)
             _preparar_tabela(banco, contrato)
@@ -167,25 +173,78 @@ def _preparar_tabela(banco: Banco, contrato: Contrato) -> None:
     _preparar_visao(banco, contrato)
 
 
+def _chave_gravada(banco: Banco, contrato: Contrato) -> list[str] | None:
+    """As colunas da chave com que a visão foi criada. None: ainda não há visão."""
+    visoes = banco.consultar("SELECT definicao FROM visao WHERE nome = ?", (visao(contrato.contrato),))
+    if not visoes:
+        return None
+    grupo = re.search(r"GROUP BY (.+?)\) u ON", visoes[0]["definicao"])
+    return re.findall('"(.+?)"', grupo[1]) if grupo else []
+
+
+def _conferir_base(banco: Banco, contrato: Contrato) -> None:
+    """Chave, valor e período definem o total. Se mudam, as linhas antigas somem dele ou contam em dobro."""
+    dados = tabela(contrato.contrato)
+    existentes = banco.colunas(dados)
+    if not existentes or not banco.consultar(f'SELECT 1 AS x FROM "{dados}" LIMIT 1'):
+        return
+    saida = (
+        "Se só o título mudou no arquivo, mantenha o nome da coluna no contrato e ponha o título novo em apelidos. "
+        "Se a regra mudou mesmo, dê outro nome ao contrato e carregue os arquivos nele. Nada foi gravado."
+    )
+    antiga = _chave_gravada(banco, contrato)
+    nova = [coluna_fisica(contrato, n) for n in contrato.chave]
+    if antiga is not None and set(antiga) != set(nova):
+        era, agora = (" + ".join(c) or "nenhuma" for c in (antiga, nova))
+        raise ContratoMudou(
+            f"A chave do contrato mudou: era {era} e agora é {agora}. As linhas já gravadas sairiam do total ou "
+            f"contariam em dobro. {saida}"
+        )
+    bases = []
+    if contrato.conciliacao:
+        bases.append(("valor", contrato.conciliacao.valor, "r.metrica = 'soma_centavos' AND r.valor <> 0"))
+    if contrato.periodo:
+        bases.append(("período", contrato.periodo.coluna, "r.periodo <> ''"))
+    for papel, nome, tinha in bases:
+        fisica = coluna_fisica(contrato, nome)
+        vazia = (
+            f'AND NOT EXISTS (SELECT 1 FROM "{dados}" d WHERE d._lote_id = l.id AND d."{fisica}" IS NOT NULL)'
+            if fisica in existentes
+            else ""
+        )
+        lotes = banco.consultar(
+            "SELECT l.id FROM lote l JOIN registro_lote r ON r.lote_id = l.id "
+            f"WHERE l.contrato = ? AND r.grupo = '' AND {tinha} {vazia} ORDER BY l.id LIMIT 1",
+            (contrato.contrato,),
+        )
+        if lotes:
+            raise ContratoMudou(
+                f"A coluna de {papel} do contrato agora é '{nome}', que está vazia nas linhas já gravadas (lote "
+                f"{lotes[0]['id']}). O total delas mudaria. {saida}"
+            )
+
+
 def _preparar_visao(banco: Banco, contrato: Contrato) -> None:
     """`atual_<contrato>`: para cada chave, a versão do lote mais recente. É o que o Power BI lê."""
     dados, nome = tabela(contrato.contrato), visao(contrato.contrato)
-    colunas = ["d._lote_id", "d._linha"]
+    colunas = {"_lote_id": "d._lote_id", "_linha": "d._linha"}
     for n, c in contrato.colunas.items():
-        fisica = f'd."{coluna_fisica(contrato, n)}"'
+        fisica = coluna_fisica(contrato, n)
+        colunas[fisica] = f'd."{fisica}"'
         if c.tipo in DINHEIRO:
-            reais = f"CAST({fisica} / 100.0 AS NUMERIC(20, 2))" if banco.postgres else f"{fisica} / 100.0"
-            colunas += [fisica, f'{reais} AS "{n}"']
+            colunas[n] = (
+                f'CAST(d."{fisica}" / 100.0 AS NUMERIC(20, 2)) AS "{n}"'
+                if banco.postgres
+                else f'd."{fisica}" / 100.0 AS "{n}"'
+            )
         elif c.tipo == "data" and banco.postgres:
-            colunas.append(f'CAST({fisica} AS DATE) AS "{n}"')
-        else:
-            colunas.append(fisica)
+            colunas[n] = f'CAST(d."{fisica}" AS DATE) AS "{n}"'
+    # Coluna nova vai para o fim: é a única forma de o PostgreSQL trocar a visão sem apagá-la.
+    ordem = [c for c in banco.colunas(nome) if c in colunas]
+    ordem += [c for c in colunas if c not in ordem]
+    chave = [f'"{coluna_fisica(contrato, n)}"' for n in contrato.chave]
     juncao = ""
-    if contrato.chave:
-        chave = [f'"{coluna_fisica(contrato, n)}"' for n in contrato.chave]
-        banco.executar(
-            f'CREATE INDEX IF NOT EXISTS "chave_{contrato.contrato}_{contrato.versao}" ON "{dados}" ({", ".join(chave)})'
-        )
+    if chave:
         iguais = " AND ".join(f"u.{c} = d.{c}" for c in chave)
         juncao = (
             f'JOIN (SELECT {", ".join(chave)}, MAX(_lote_id) AS ultimo FROM "{dados}" GROUP BY {", ".join(chave)}) u '
@@ -193,14 +252,25 @@ def _preparar_visao(banco: Banco, contrato: Contrato) -> None:
             "WHERE NOT EXISTS (SELECT 1 FROM ausencia a WHERE a.lote_origem = d._lote_id AND a.linha = d._linha "
             "AND a.retirada = 1)"
         )
-    definicao = f'SELECT {", ".join(colunas)} FROM "{dados}" d {juncao}'
+    definicao = f'SELECT {", ".join(colunas[c] for c in ordem)} FROM "{dados}" d {juncao}'
     anterior = banco.consultar("SELECT definicao FROM visao WHERE nome = ?", (nome,))
+    _indexar(banco, contrato, chave)
     if anterior and anterior[0]["definicao"] == definicao:
         return
-    banco.executar(f'DROP VIEW IF EXISTS "{nome}"')
-    banco.executar(f'CREATE VIEW "{nome}" AS {definicao}')
+    banco.trocar_visao(nome, definicao)
     banco.executar("DELETE FROM visao WHERE nome = ?", (nome,))
     banco.executar("INSERT INTO visao (nome, definicao) VALUES (?, ?)", (nome, definicao))
+
+
+def _indexar(banco: Banco, contrato: Contrato, chave: list[str]) -> None:
+    """Chave e lote juntos. Só com a chave, o SQLite relê a tabela inteira para cada cliente."""
+    dados, nome = tabela(contrato.contrato), f"chave_lote_{contrato.contrato}"
+    existentes = banco.indices(dados)
+    if not chave or (nome in existentes and _chave_gravada(banco, contrato) == [c.strip('"') for c in chave]):
+        return
+    for antigo in sorted(i for i in existentes if i.startswith("chave_")):  # até a v1.6 havia um por versão
+        banco.executar(f'DROP INDEX "{antigo}"')
+    banco.executar(f'CREATE INDEX "{nome}" ON "{dados}" ({", ".join(chave)}, _lote_id)')
 
 
 def chaves_retidas(banco: Banco, lote_id: int) -> set[tuple[str, ...]]:

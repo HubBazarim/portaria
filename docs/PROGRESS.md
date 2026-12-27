@@ -84,7 +84,8 @@ Usuário PostgreSQL só com `SELECT` na visão: o servidor funciona; `dados_*`, 
 
 ### v1.5: correções da revisão independente
 Uma revisão contra a SPEC, feita em outra sessão, achou 3 problemas graves, 7 médios e 11 leves. Os graves e os
-médios foram repetidos antes de corrigir. 33 testes falham no código da v1.4 e passam agora.
+médios foram repetidos antes de corrigir. 34 testes falham no código do commit d4233fd e passam agora (contagem da
+segunda conferência, sem os arquivos de teste que nem importam nele).
 - Graves: união de clientes desfeita fora de ordem, "não" ignorado por meio de terceiro, fórmula sem resultado em XLSX
   com prefixo.
 - Médios: saída 1 em falha inesperada, recarregar com contrato novo, grupo novo com mês fechado, coluna sem dados na
@@ -99,3 +100,18 @@ médios foram repetidos antes de corrigir. 33 testes falham no código da v1.4 e
   um arquivo antigo, comparar e copiar a mensagem. Nenhuma tela rola para o lado no celular.
 - Contraste mínimo de texto: 5,5 no tema claro e 6,7 no escuro (o recomendado é 4,5).
 - Não testado: Firefox e Safari.
+
+### v1.7: correções da segunda conferência da revisão
+A mesma revisão conferiu a v1.5 e achou 1 problema grave, 5 médios e 9 leves. Todos foram repetidos antes de corrigir.
+- Grave: mudar a chave do contrato mudava o total com a mensagem "tudo certo". Agora a carga é recusada (D24). O mesmo
+  valia para a coluna de valor e a de período.
+- Médios: união automática que continuava depois de o CNPJ ser corrigido; parcela que sumia sem aviso em contrato com
+  chave repetida; separação sem volta; fila de clientes lenta no SQLite (com 3.000 cadastros, gravar uma resposta caiu
+  de 6,4 s para menos de 0,1 s); visão recriada no PostgreSQL, que tirava permissões.
+- Leves: todos corrigidos. Achado durante a correção: retirar uma venda de um lote antigo punha no alerta dele o que um
+  lote mais novo tinha mudado.
+- 40 testes falham no código do commit 16b7c29 e passam agora (medido em SQLite, com os nomes novos declarados vazios lá).
+- 25 sequências sorteadas de decisões entram nos testes; outras 590 rodaram à parte, sem falha.
+- Passagem de um banco da v1.4 no PostgreSQL: o usuário só de leitura e uma visão montada em cima continuaram funcionando.
+- Tempo medido de novo: CSV 4,9 s e XLSX 19,1 s para 100 mil linhas. Clientes: os números da tabela do README não mudaram.
+- Não testado: CI no GitHub e `docker compose` com esta versão.

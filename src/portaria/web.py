@@ -15,6 +15,7 @@ from portaria.cartorio import ausencias
 from portaria.concilia.cascata import ErroConciliacao, comparar
 from portaria.core import devolutiva
 from portaria.core.banco import Banco, ErroBanco
+from portaria.core.carga import ContratoMudou
 from portaria.core.contrato import ErroContrato, localizar
 from portaria.core.contrato import carregar as abrir_contrato
 from portaria.core.validacao import validar_conteudo
@@ -63,6 +64,10 @@ def criar_app() -> FastAPI:
 
     # Por fora de tudo: recusa nome de host estranho (ataque de DNS rebinding).
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=HOSTS)
+
+    @app.exception_handler(ContratoMudou)
+    async def contrato_mudou(_: Request, erro: ContratoMudou):
+        return aviso("Este contrato mudou, e o arquivo não foi gravado", str(erro), 409)
 
     @app.exception_handler(ErroBanco)
     async def banco_fora(_: Request, erro: ErroBanco):

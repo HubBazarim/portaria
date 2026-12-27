@@ -141,9 +141,12 @@ def test_chaves_pela_linha_de_comando(pasta, samples, capsys, monkeypatch):
     ultima = texto.splitlines()[0].split()[1]
     assert rodar(capsys, "chaves", "desfazer", "clientes", ultima)[0] == 0
     assert rodar(capsys, "chaves", "desfazer", "clientes", ultima)[0] == 3
-    recusa = next(x for x in texto.splitlines() if x.startswith("recusa")).split()[1]
-    assert rodar(capsys, "chaves", "reabrir", "clientes", recusa)[0] == 0
-    assert rodar(capsys, "chaves", "reabrir", "clientes", recusa)[0] == 3
+    codigo, texto = rodar(capsys, "chaves", "decisoes", "clientes")
+    separacoes = [x for x in texto.splitlines() if x.startswith("separação")]
+    assert {x.rsplit(" | ", 1)[1] for x in separacoes} == {"recusa", "união desfeita"}
+    for separacao in (x.split()[1] for x in separacoes):
+        assert rodar(capsys, "chaves", "reabrir", "clientes", separacao)[0] == 0
+        assert rodar(capsys, "chaves", "reabrir", "clientes", separacao)[0] == 3
     assert rodar(capsys, "chaves", "sugerir", "vendas")[0] == 3
 
 
@@ -175,13 +178,55 @@ def test_falta_no_reenvio_pela_linha_de_comando(pasta, samples, capsys):
     codigo, texto = rodar(capsys, "ausentes", "2", "--retirar")
     assert (codigo, "3 retiradas do total" in texto) == (0, True)
     assert "Foram retiradas" in (pasta / "data/devolutivas/lote_00002.txt").read_text(encoding="utf-8")
+    assert "3 devolvidas ao total" in rodar(capsys, "ausentes", "2", "--devolver")[1]
     codigo, texto = rodar(capsys, "load", samples / "limpo.csv", "-c", "vendas")
     assert (codigo, "--de-novo" in texto) == (0, True)
     assert "lote 3" in rodar(capsys, "load", samples / "limpo.csv", "-c", "vendas", "--de-novo")[1]
-    assert rodar(capsys, "ausentes", "2", "--devolver")[0] == 0
+    codigo, texto = rodar(capsys, "ausentes", "2", "--retirar")
+    assert (codigo, "já voltou em outro envio" in texto) == (3, True)
+    assert "voltou no lote 3" in rodar(capsys, "ausentes", "2")[1]
     assert "Nenhuma linha faltou" in rodar(capsys, "ausentes", "1")[1]
     assert rodar(capsys, "ausentes", "1", "--retirar")[0] == 3
     assert rodar(capsys, "ausentes", "2", "--retirar", "--devolver")[0] == 3
+
+
+def test_retirar_de_mes_fechado_mostra_o_alerta_na_tela(pasta, samples, capsys):
+    rodar(capsys, "load", samples / "limpo.csv", "-c", "vendas")
+    rodar(capsys, "fechar", "vendas", "2026-10")
+    rodar(capsys, "load", samples / "reenvio_com_falta.csv", "-c", "vendas")
+    assert "ALERTA: 2026-10 estava fechado" in rodar(capsys, "ausentes", "2", "--retirar")[1]
+    assert "ALERTA" not in rodar(capsys, "ausentes", "2", "--devolver")[1]
+
+
+def test_de_novo_que_nao_muda_nada_explica(pasta, samples, capsys):
+    rodar(capsys, "load", samples / "limpo.csv", "-c", "vendas")
+    codigo, texto = rodar(capsys, "load", samples / "limpo.csv", "-c", "vendas", "--de-novo")
+    assert (codigo, "aumente a versao" in texto) == (0, True)
+
+
+def test_contrato_que_mudaria_o_total_sai_com_3(pasta, samples, capsys):
+    rodar(capsys, "load", samples / "limpo.csv", "-c", "vendas")
+    contrato = pasta / "contracts" / "vendas.yaml"
+    texto = contrato.read_text(encoding="utf-8")
+    contrato.write_text(
+        texto.replace("chave: [pedido_id, item]", "chave: [pedido_id, item, cnpj]"), encoding="utf-8"
+    )
+    codigo, texto = rodar(capsys, "load", samples / "reenvio_alterado.csv", "-c", "vendas")
+    assert (codigo, "A chave do contrato mudou" in texto, "Nada foi gravado" in texto) == (3, True, True)
+
+
+def test_init_com_duas_abas_diz_como_escolher(pasta, capsys):
+    from openpyxl import Workbook
+
+    livro = Workbook()
+    livro.active.title = "Vendas"
+    livro.active.append(["id", "x"])
+    livro.active.append(["1", "a"])
+    livro.create_sheet("Metas").append(["id", "meta"])
+    livro.save(pasta / "duas.xlsx")
+    codigo, texto = rodar(capsys, "init", pasta / "duas.xlsx")
+    assert (codigo, '--aba "Vendas"' in texto) == (3, True)
+    assert rodar(capsys, "init", pasta / "duas.xlsx", "--aba", "Vendas")[0] == 0
 
 
 def test_falha_inesperada_sai_com_4_e_nunca_com_1(pasta, samples, capsys, monkeypatch):

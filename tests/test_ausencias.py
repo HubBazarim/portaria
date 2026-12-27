@@ -5,8 +5,10 @@ import pytest
 from portaria.cartorio.ausencias import ErroAusencia, decidir
 from portaria.cartorio.registro import fechar
 from portaria.core import devolutiva
+from portaria.core.contrato import carregar as abrir
 from portaria.core.validacao import validar_arquivo, validar_conteudo
-from portaria.servico import receber
+from portaria.servico import receber, recebidos
+from tests.conftest import RAIZ
 from tests.test_carga import CABECALHO, linha
 
 OUT, NOV = "10/10/2026", "10/11/2026"
@@ -152,3 +154,100 @@ def test_amostra_com_falta_bate_com_o_gabarito(banco, vendas, samples, gabarito)
     r = receber(banco, validar_arquivo(samples / "reenvio_com_falta.csv", vendas))
     esperado = gabarito["reenvio_com_falta.csv"]["ausentes"]
     assert faltas(r) == {f"{a['pedido_id']} / {a['item']}": a["valor"] for a in esperado}
+
+
+COMISSOES = abrir(RAIZ / "contracts" / "comissoes.yaml")
+
+
+@pytest.fixture
+def pagar(banco):
+    def _pagar(*parcelas):
+        titulo = "recibo;cpf;pago_em;comissao;situacao;observacao;centro\n"
+        linhas = "".join(f"{r};12345678909;05/11/2026;{v};paga;;\n" for r, v in parcelas)
+        return receber(banco, validar_conteudo((titulo + linhas).encode(), "c.csv", COMISSOES)).devolutiva
+
+    return _pagar
+
+
+def comissao(banco):
+    return int(banco.consultar("SELECT SUM(comissao_centavos) AS s FROM atual_comissoes")[0]["s"])
+
+
+def test_parcela_que_some_de_uma_chave_repetida_e_avisada(banco, pagar):
+    """A chave veio, então não é falta. Mas uma das linhas dela saiu do total."""
+    pagar(("R1", "1.000,00"), ("R1", "800,00"), ("R2", "50,00"))
+    d = pagar(("R1", "1.000,00"), ("R2", "50,00"))
+    assert comissao(banco) == 105_000
+    assert [o["valor"] for o in d.encolheram] == ["R1"]
+    assert "2 linhas no lote 1 (R$ 1.800,00) e agora veio com 1 (R$ 1.000,00)" in d.encolheram[0]["mensagem"]
+    assert d.titulo == "Arquivo aceito, com ponto a confirmar"
+    texto = devolutiva.mensagem(d)
+    assert ("tudo certo" in texto, "Faltou alguma linha no arquivo?" in texto) == (False, True)
+    assert "Vieram com menos linhas que antes" in devolutiva.relatorio_html(d)
+    assert recebidos(banco)[0]["pontos"] == ["1 item com menos linhas"]
+    assert pagar(("R1", "1.000,00")).encolheram == []  # o aviso é de quem mudou, não se repete
+
+
+def test_parcela_a_mais_ou_em_quarentena_nao_e_parcela_a_menos(pagar):
+    pagar(("R1", "1.000,00"), ("R1", "800,00"))
+    assert pagar(("R1", "1.000,00"), ("R1", "700,00")).encolheram == []
+    assert pagar(("R1", "1,00"), ("R1", "2,00"), ("R1", "3,00")).encolheram == []
+    ruins = [(f"R{i}", "5,00") for i in range(2, 9)]
+    d = pagar(("R1", "1,00"), ("R1", "2,00"), ("R1", "60.000,00"), *ruins)
+    assert (d.status, d.encolheram) == ("COM_QUARENTENA", [])  # a terceira veio, e a pessoa já sabe dela
+
+
+def test_amostra_sem_parcela_bate_com_o_gabarito(banco, samples, gabarito):
+    receber(banco, validar_arquivo(samples / "comissoes.xlsx", COMISSOES))
+    d = receber(banco, validar_arquivo(samples / "comissoes_sem_parcela.csv", COMISSOES)).devolutiva
+    esperado = gabarito["comissoes_sem_parcela.csv"]["menos_linhas_na_chave"]
+    assert [o["valor"] for o in d.encolheram] == [x["recibo"] for x in esperado]
+    for o, x in zip(d.encolheram, esperado, strict=True):
+        assert all(devolutiva.reais(x[k]) in o["mensagem"] for k in ("antes", "agora"))
+
+
+def test_a_mesma_venda_faltando_em_dois_lotes_conta_uma_vez(banco, vendas, enviar):
+    enviar(linha("1"), linha("2"), linha("3"))
+    enviar(linha("1"), linha("3"))
+    enviar(linha("1", "11,00"))
+    assert decidir(banco, vendas, 3, retirar=True) == 2
+    assert total(banco) == {"1": 1100}
+
+
+def test_texto_diz_o_que_saiu_o_que_ficou_e_o_que_voltou(banco, vendas, enviar):
+    enviar(linha("1"), linha("2"), linha("3"), linha("4"))
+    enviar(linha("1"), linha("3"), linha("4"))  # falta a 2
+    enviar(linha("1", "11,00"))  # faltam 2, 3 e 4
+    decidir(banco, vendas, 2, retirar=True)
+    falta = devolutiva.do_banco(banco, 3).faltas[0]
+    assert (falta.decidida, falta.retiradas, falta.abertas) == (False, 1, 2)
+    texto = devolutiva.falta_em_texto(falta)
+    assert "1 foi retirada do total; 2 continuam no total" in texto
+    assert "veio incompleto" in texto
+    enviar(linha("1", "11,00"), linha("2"), linha("3"), linha("4"))
+    d = devolutiva.do_banco(banco, 3)
+    assert devolutiva.falta_em_texto(d.faltas[0]).endswith("Já voltaram em outro envio.")
+    assert "Já voltaram em outro envio." in devolutiva.relatorio_html(d)
+    assert recebidos(banco)[1]["pontos"] == []  # não há mais o que decidir
+    with pytest.raises(ErroAusencia, match="já voltou em outro envio"):
+        decidir(banco, vendas, 3, retirar=True)
+
+
+def test_decisao_tardia_nao_leva_a_culpa_do_que_outro_lote_mudou(banco, vendas, enviar):
+    """Lote 2 perde uma venda; lote 3 traz outra. Retirar depois só pode mostrar a venda retirada."""
+
+    def alertas(lote):
+        return [
+            (a["antes"], a["depois"])
+            for a in devolutiva.do_banco(banco, lote).totais_alterados
+            if a["metrica"] == "soma_centavos"
+        ]
+
+    enviar(linha("1", data=OUT), linha("2", data=OUT))
+    fechar(banco, vendas, "2026-10")
+    enviar(linha("1", "15,00", data=OUT))
+    enviar(linha("1", "15,00", data=OUT), linha("3", "500,00", data=OUT))
+    decidir(banco, vendas, 2, retirar=True)
+    assert (alertas(2), alertas(3)) == ([(2000, 1500)], [(2500, 52500)])
+    decidir(banco, vendas, 2, retirar=False)
+    assert (alertas(2), alertas(3)) == ([(2000, 2500)], [(2500, 52500)])

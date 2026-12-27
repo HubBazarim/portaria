@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS alerta (
 CREATE TABLE IF NOT EXISTS ausencia (
   lote_id BIGINT NOT NULL REFERENCES lote (id), lote_origem BIGINT NOT NULL REFERENCES lote (id),
   linha INTEGER NOT NULL, periodo TEXT NOT NULL, chave TEXT NOT NULL, valor BIGINT,
-  retirada INTEGER NOT NULL, decidido_em TEXT,
+  retirada INTEGER NOT NULL, decidido_em TEXT, voltou_em BIGINT,
   PRIMARY KEY (lote_id, lote_origem, linha)
 );
 CREATE TABLE IF NOT EXISTS chave_retida (
@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS de_para (
   id {id},
   contrato TEXT NOT NULL, chave_origem TEXT NOT NULL, chave_mestre TEXT NOT NULL, regra TEXT NOT NULL,
   decidido_por TEXT NOT NULL, decidido_em TEXT NOT NULL, ativo INTEGER NOT NULL,
-  sugestao_id BIGINT REFERENCES sugestao (id)
+  sugestao_id BIGINT REFERENCES sugestao (id), separa INTEGER NOT NULL DEFAULT 1
 );
 CREATE UNIQUE INDEX IF NOT EXISTS de_para_par_ativo ON de_para (contrato, chave_origem, chave_mestre) WHERE ativo = 1;
 CREATE TABLE IF NOT EXISTS chave_final (
@@ -125,6 +125,12 @@ class Banco:
         if existentes and "repeticao" not in existentes:
             self.executar("ALTER TABLE lote ADD COLUMN repeticao INTEGER NOT NULL DEFAULT 0")
             self.executar("DROP INDEX IF EXISTS lote_sem_repetir")
+        for nome, coluna in (
+            ("ausencia", "voltou_em BIGINT"),
+            ("de_para", "separa INTEGER NOT NULL DEFAULT 1"),
+        ):
+            if (existentes := self.colunas(nome)) and coluna.split()[0] not in existentes:
+                self.executar(f"ALTER TABLE {nome} ADD COLUMN {coluna}")
         if self._tem_indice(
             "de_para_um_ativo"
         ):  # até a v1.4 ficavam as raízes do momento, e não o par decidido
@@ -226,12 +232,52 @@ class Banco:
         if self.postgres:
             linhas = self.consultar(
                 "SELECT column_name AS name, data_type AS type FROM information_schema.columns "
-                "WHERE table_schema = current_schema() AND table_name = ?",
+                "WHERE table_schema = current_schema() AND table_name = ? ORDER BY ordinal_position",
                 (tabela,),
             )
         else:
             linhas = self.consultar("SELECT name, type FROM pragma_table_info(?)", (tabela,))
         return {linha["name"]: linha["type"].upper() for linha in linhas}
+
+    def indices(self, tabela: str) -> set[str]:
+        sql = (
+            "SELECT indexname AS name FROM pg_indexes WHERE schemaname = current_schema() AND tablename = ?"
+            if self.postgres
+            else "SELECT name FROM pragma_index_list(?)"
+        )
+        return {linha["name"] for linha in self.consultar(sql, (tabela,))}
+
+    def trocar_visao(self, nome: str, consulta: str) -> None:
+        """Troca a visão sem atrapalhar quem já a lê: permissões e visões montadas em cima dela continuam."""
+        if not self.postgres:
+            self.executar(f'DROP VIEW IF EXISTS "{nome}"')
+            self.executar(f'CREATE VIEW "{nome}" AS {consulta}')
+            return
+        from psycopg import errors
+
+        self.executar("SAVEPOINT visao")
+        try:
+            self.executar(f'CREATE OR REPLACE VIEW "{nome}" AS {consulta}')
+        except errors.InvalidTableDefinition:  # o contrato tirou uma coluna ou mudou o tipo dela
+            self.executar("ROLLBACK TO SAVEPOINT visao")
+            acessos = self.consultar(
+                "SELECT DISTINCT grantee, privilege_type FROM information_schema.role_table_grants "
+                "WHERE table_schema = current_schema() AND table_name = ? AND grantee <> current_user",
+                (nome,),
+            )
+            try:
+                self.executar(f'DROP VIEW "{nome}"')
+            except errors.DependentObjectsStillExist:
+                raise ErroBanco(
+                    f"O contrato tirou ou mudou uma coluna de {nome}, e outra visão do banco usa {nome}. "
+                    "Apague essa outra visão, carregue de novo e recrie."
+                ) from None
+            self.executar(f'CREATE VIEW "{nome}" AS {consulta}')
+            for x in acessos:
+                quem = (
+                    "PUBLIC" if x["grantee"] == "PUBLIC" else '"{}"'.format(x["grantee"].replace('"', '""'))
+                )
+                self.executar(f'GRANT {x["privilege_type"]} ON "{nome}" TO {quem}')
 
     @contextmanager
     def transacao(self, fila: str = "") -> Iterator[None]:

@@ -30,7 +30,8 @@ A SPEC manda tentar `utf-8-sig` e depois `latin-1`. O Excel em português grava 
 transformaria travessão, aspas curvas e euro em caracteres invisíveis, sem erro. Quando o arquivo usa
 essas posições, a leitura registra `cp1252`; nos demais casos continua `latin-1`. UTF-8 com poucos bytes estragados é
 recusado, com o número da linha: cair em `latin-1` trocaria todos os acentos do arquivo. Acento já trocado na origem
-("JÃºlia") entra com aviso.
+("JÃºlia", "JOSÃ‰", "Nº" como "NÂº") entra com aviso, em CSV e em Excel. Escapa o "à" solto entre espaços, que não dá
+para distinguir de um texto certo.
 
 ## D07 · Fórmula sem resultado salvo recusa o arquivo — padrão
 Com `data_only=True`, uma fórmula nunca calculada chega vazia. Em coluna opcional ela sumiria sem
@@ -47,7 +48,7 @@ Lote rejeitado tem `aceitas = 0` e todas as linhas em quarentena. Assim `recebid
 quarentena` vale sempre, e o banco recusa um lote que não feche (CHECK).
 
 ## D10 · Venda que some no reenvio — decidida em 27/12/2026, depois de pesquisa
-**Regra.** A venda continua na visão `atual_<contrato>`, mas nunca em silêncio. A Portaria compara os meses que vieram
+**Regra.** A venda continua na visão `atual_<contrato>`, e a falta é avisada. A Portaria compara os meses que vieram
 no arquivo novo com o que já valia e mostra, no terminal, na página e na mensagem, quais linhas faltaram e quanto
 somam. Uma pessoa decide retirar do total, e a retirada pode ser desfeita. Nenhuma linha é apagada de `dados_*`.
 
@@ -65,7 +66,12 @@ o oposto é pior: um arquivo pela metade apagaria vendas reais sem ninguém nota
 **Detalhes.** Mês que não veio não é tocado. Venda que mudou de mês ou está em quarentena não conta como falta. Venda
 retirada que volta em outro arquivo vale de novo. Em mês fechado, retirar gera o alerta do Cartório. Quem recebe
 arquivos só com novidades usa `politica: { linha_ausente: ignorar }`. Não há retirada automática. Contrato sem chave
-não tem como comparar: a visão mostra a soma de todos os lotes.
+não tem como comparar: a visão mostra a soma de todos os lotes. Venda que faltou e voltou em um envio mais novo não
+espera mais decisão.
+
+**Chave que se repete** (`chave_repetida: avisar`). Aqui não há como manter a linha que faltou: sem identidade própria,
+não dá para saber qual das parcelas sumiu. O envio novo troca todas as linhas da chave, e quando vêm menos do que antes a
+Portaria avisa, com quantidade e valor de antes e de agora.
 
 **Processar de novo um arquivo que já entrou.** O mesmo arquivo não entra duas vezes, com duas exceções em que a recusa
 esconderia algo: um envio mais novo passou por cima dele, ou o contrato mudou de versão. A Portaria avisa, e só
@@ -90,7 +96,8 @@ fechado não repete alerta antigo. Refazer um fechamento guarda o anterior.
 ## D15 · Como a conciliação decide a categoria — padrão
 Na mesma chave, primeiro conta o que mudou no valor; o que resta é "fora da janela". "Duplicidade" só vale
 quando os valores são os mesmos e muda apenas quantas vezes aparecem: linha extra com valor novo é "valor
-alterado". Venda que veio, mas está em quarentena em um dos lotes, é "em quarentena", e não "saiu". Os totais vêm de uma consulta separada da classificação, para que um erro nela apareça como sobra.
+alterado". Venda que veio, mas está em quarentena em um dos lotes, é "em quarentena", e não "saiu" (só em lotes gravados
+da v1.5 em diante; os anteriores não guardaram essa informação). Os totais vêm de uma consulta separada da classificação, para que um erro nela apareça como sobra.
 
 ## D16 · Splink fora por enquanto — padrão
 Em 224 cadastros, regras e `difflib` resolvem e cada sugestão se explica em uma frase. Splink entra se um cadastro
@@ -112,10 +119,15 @@ chaves e nomes diretos, então a conversão pode ser feita depois sem mudar o fo
 
 ## D20 · Uniões de clientes guardam o par decidido, não o resultado — corrigida em 27/12/2026
 Até a v1.4 o banco guardava as raízes do momento. Com duas uniões encadeadas, desfazer a primeira deixava outra que
-ninguém tinha aprovado. Agora os grupos são calculados a partir dos pares em vigor: desfazer X é o mesmo que nunca ter
-aprovado X. Par recusado, par desfeito e matriz com filial não podem ficar juntos nem por meio de um terceiro cadastro;
+ninguém tinha aprovado. Agora os grupos são calculados a partir dos pares em vigor, e a ordem das decisões não importa.
+Desfazer uma união é dizer que os dois são diferentes, até alguém reabrir essa separação ou uni-los de novo. Par recusado, par desfeito e matriz com filial não podem ficar juntos nem por meio de um terceiro cadastro;
 a sugestão que faria isso sai da fila, e a tela diz quantas saíram. Se alguém separou cadastros de um CNPJ, a
 ferramenta para de unir sozinha aquele CNPJ e pergunta.
+
+**Quando o CNPJ muda no cadastro** (v1.7). A união que a regra fez perde o motivo: ela é desligada e o par vai para a
+fila, sem contar como separação. A que uma pessoa aprovou fica, com um aviso, porque pode haver outro motivo. CNPJ que
+ficou vazio não contradiz a união. Cliente que saiu do cadastro continua no grupo, mas não pode ser o principal.
+Banco criado até a v1.4: rode `portaria chaves sugerir` uma vez depois de atualizar, para refazer a `chave_final`.
 
 ## D21 · Mais de uma aba com dados recusa o arquivo — padrão
 Sem `arquivo.aba` no contrato, ler só a primeira aba deixaria um mês inteiro de fora sem ninguém saber. O arquivo é
@@ -131,3 +143,12 @@ mostra mês fechado alterado e linhas que faltaram, que a situação "aceito" es
 proporção entre aceitas e quarentena, sempre com os números escritos ao lado. Não há script, imagem nem fonte de fora:
 a letra dos títulos é a Bahnschrift, do Windows, com substitutas nos outros sistemas. A conferência não guarda o
 arquivo; por isso a página o pede de novo na hora de gravar.
+
+## D24 · Contrato não muda de chave, de valor nem de período com dados gravados — corrigida em 27/12/2026
+Até a v1.6, pôr uma coluna nova na chave fazia as linhas antigas sumirem do total, e tirar a chave fazia o contrário:
+somava todos os envios. A tela dizia "tudo certo". Agora a carga é recusada, com saída 3, e nada é gravado.
+
+**Por que recusar, e não perguntar.** Aceitar exigiria reprocessar os arquivos antigos com a regra nova, e a Portaria não
+guarda os arquivos. Outro nome de contrato deixa os dois totais inteiros, lado a lado. Quando só o título mudou no
+arquivo, o nome da coluna fica e o título novo entra em `apelidos`. Coluna nova que não mexe nos três segue livre: ela
+vai para o fim da visão, para o PostgreSQL trocá-la sem tirar permissões nem quebrar visões montadas em cima.

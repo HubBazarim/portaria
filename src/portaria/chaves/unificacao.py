@@ -1,7 +1,7 @@
 """Chave-mestra: une por CNPJ idêntico, agrupa por raiz e sugere por nome. Toda união pode ser desfeita.
 
 O banco guarda os pares decididos, nunca o resultado. Os grupos são calculados a partir dos pares em vigor: por
-isso, desfazer uma união é o mesmo que nunca tê-la aprovado, em qualquer ordem.
+isso, a ordem das decisões não importa. Desfazer uma união separa o par, e reabrir a separação devolve a pergunta.
 """
 
 import re
@@ -20,7 +20,8 @@ from portaria.core.contrato import Contrato
 _SUFIXOS = {"ltda", "me", "epp", "sa", "eireli", "mei", "limitada"}
 _PARECIDO = 0.9
 _MAX_BLOCO = 500  # acima disso, comparar par a par fica lento e só o nome igual é usado
-REGRAS = {  # da mais forte para a mais fraca; é a ordem da fila
+REGRAS = {  # a ordem da fila: primeiro o que mexeu em uma união, depois da pista mais forte para a mais fraca
+    "cnpj_mudou": "estavam unidos pelo mesmo CNPJ, e agora os CNPJs são diferentes",
     "cnpj_identico": "mesmo CNPJ, mas alguém já separou cadastros deste CNPJ",
     "nome_e_municipio": "mesmo nome e município",
     "nome_parecido": "nome parecido no mesmo município",
@@ -47,6 +48,8 @@ class Rodada:
     novas: int = 0
     sem_municipio: int = 0
     municipios_grandes: int = 0  # neles só o nome igual é comparado
+    desligadas: int = 0  # uniões automáticas cujo CNPJ mudou
+    a_rever: list[dict] = field(default_factory=list)  # uniões de pessoas que os CNPJs de hoje contradizem
     grupos: dict[str, list[str]] = field(default_factory=dict)
 
 
@@ -89,8 +92,8 @@ class Mapa:
         return self.grupo.get(codigo, {codigo})
 
     def mestre(self, codigo: str) -> str:
-        """Fica quem tem CNPJ; empate, o menor código."""
-        return min(self.de(codigo), key=lambda c: (not self._cnpj.get(c), c))
+        """Fica quem ainda está no cadastro e tem CNPJ; empate, o menor código."""
+        return min(self.de(codigo), key=lambda c: (c not in self._cnpj, not self._cnpj.get(c), c))
 
     def juntar(self, a: str, b: str) -> None:
         junto = self.de(a) | self.de(b)
@@ -188,7 +191,8 @@ def _clientes(banco: Banco, contrato: Contrato) -> list[Cliente]:
 
 def _mapa(banco: Banco, contrato: Contrato, clientes: list[Cliente] | None = None) -> Mapa:
     pares = banco.consultar(
-        "SELECT chave_origem AS a, chave_mestre AS b, ativo FROM de_para WHERE contrato = ? ORDER BY id",
+        "SELECT chave_origem AS a, chave_mestre AS b, ativo FROM de_para WHERE contrato = ? "
+        "AND (ativo = 1 OR separa = 1) ORDER BY id",
         (contrato.contrato,),
     )
     ativos = [(x["a"], x["b"]) for x in pares if x["ativo"]]
@@ -201,6 +205,13 @@ def mestres(banco: Banco, contrato: Contrato) -> dict[str, str]:
     """Quem foi unido a quem, já resolvido até o cliente principal."""
     mapa = _mapa(banco, contrato)
     return {codigo: m for codigo in sorted(mapa.grupo) if (m := mapa.mestre(codigo)) != codigo}
+
+
+def publicar(banco: Banco, contrato: Contrato) -> None:
+    """Refaz `chave_final` depois de uma carga: cliente que saiu do cadastro não pode ser o principal."""
+    r = contrato.chaves
+    if r and not colunas_novas(banco, contrato, (r.codigo, r.cnpj, r.nome, r.municipio)):
+        _publicar(banco, contrato)
 
 
 def _publicar(banco: Banco, contrato: Contrato) -> None:
@@ -254,26 +265,83 @@ def sugerir(banco: Banco, contrato: Contrato) -> Rodada:
         if len({c.cnpj for c in grupo}) > 1
     }
     with banco.transacao(contrato.contrato):
+        rodada.desligadas = _desligar_cnpj_mudou(banco, contrato, clientes)
         mapa, conhecidas = _mapa(banco, contrato, clientes), _conhecidas(banco, contrato)
-        for primeiro, *outros in por_cnpj.values():
-            faltam = [c for c in outros if c not in mapa.de(primeiro)]
-            duvida = bool(faltam) and mapa.em_duvida([primeiro, *outros])
-            for codigo in faltam:
+        for codigos in por_cnpj.values():
+            if len(codigos) == 1:
+                continue
+            duvida = mapa.em_duvida(codigos)
+            separados = codigos[:1]  # um de cada grupo que ainda não está junto
+            for codigo in codigos[1:]:
+                if any(codigo in mapa.de(outro) for outro in separados):
+                    continue
                 if not duvida:
-                    _unir(banco, contrato, (codigo, primeiro), "cnpj_identico", "regra", None)
-                    mapa.juntar(codigo, primeiro)
+                    _unir(banco, contrato, (codigo, codigos[0]), "cnpj_identico", "regra", None)
+                    mapa.juntar(codigo, codigos[0])
                     rodada.unidos += 1
-                elif frozenset((codigo, primeiro)) not in conhecidas:  # quem separou uma vez decide de novo
-                    _propor(banco, contrato, codigo, primeiro, "cnpj_identico", 100)
-                    rodada.novas += 1
+                    continue
+                for outro in separados:
+                    if frozenset((codigo, outro)) not in conhecidas:  # quem separou uma vez decide de novo
+                        _propor(banco, contrato, codigo, outro, "cnpj_identico", 100)
+                        rodada.novas += 1
+                separados.append(codigo)
         for a, b, regra, nota in _candidatos([c for c in clientes if mapa.mestre(c.codigo) == c.codigo]):
             origem, mestre = _principal(a, b)
             if frozenset((a.codigo, b.codigo)) in conhecidas or mapa.conflito(a.codigo, b.codigo):
                 continue
             _propor(banco, contrato, origem.codigo, mestre.codigo, regra, nota)
             rodada.novas += 1
+        rodada.a_rever = _a_rever(banco, contrato, mapa, clientes)
         _publicar(banco, contrato)
     return rodada
+
+
+def _ativas(banco: Banco, contrato: Contrato) -> list[dict]:
+    return banco.consultar(
+        "SELECT id, chave_origem AS a, chave_mestre AS b, regra, decidido_por, sugestao_id FROM de_para "
+        "WHERE contrato = ? AND ativo = 1 ORDER BY id",
+        (contrato.contrato,),
+    )
+
+
+def _desligar_cnpj_mudou(banco: Banco, contrato: Contrato, clientes: list[Cliente]) -> int:
+    """A regra uniu porque o CNPJ era o mesmo. Se deixou de ser, ela desliga a união e uma pessoa decide."""
+    dados, conhecidas, desligadas = {c.codigo: c for c in clientes}, _conhecidas(banco, contrato), 0
+    for u in _ativas(banco, contrato):
+        a, b = dados.get(u["a"]), dados.get(u["b"])
+        automatica = u["regra"] == "cnpj_identico" and u["sugestao_id"] is None
+        if not automatica or not a or not b or not a.cnpj or not b.cnpj or a.cnpj == b.cnpj:
+            continue  # CNPJ que ficou vazio não contradiz a união
+        # Ninguém disse que são clientes diferentes, então isto não conta como separação.
+        banco.executar("UPDATE de_para SET ativo = 0, separa = 0 WHERE id = ?", (u["id"],))
+        desligadas += 1
+        nomes = normalizar_nome(a.nome), normalizar_nome(b.nome)
+        nota = round(SequenceMatcher(None, *nomes).ratio() * 100)
+        if numero := conhecidas.get(frozenset((a.codigo, b.codigo))):
+            banco.executar(
+                "UPDATE sugestao SET status = 'pendente', regra = 'cnpj_mudou', nota = ? WHERE id = ?",
+                (nota, numero),
+            )
+        else:
+            _propor(banco, contrato, a.codigo, b.codigo, "cnpj_mudou", nota)
+    return desligadas
+
+
+def _a_rever(banco: Banco, contrato: Contrato, mapa: Mapa, clientes: list[Cliente]) -> list[dict]:
+    """Uniões que uma pessoa aprovou sem ver a contradição, porque o CNPJ veio ou mudou depois."""
+    cnpj, ativas = {c.codigo: c.cnpj for c in clientes}, _ativas(banco, contrato)
+    saida: dict[tuple[str, str], dict] = {}
+    for grupo in {tuple(sorted(g)) for g in mapa.grupo.values()}:
+        for a, b in combinations(grupo, 2):
+            if mapa.filiais(a, b):
+                numeros = [u["id"] for u in ativas if u["a"] in grupo]
+                saida[a, b] = {"a": a, "b": b, "filiais": True, "unioes": numeros}
+    for u in ativas:
+        a, b = sorted((u["a"], u["b"]))
+        sabia = u["regra"] in ("nome_igual_cnpj_diferente", "cnpj_mudou")
+        if not sabia and cnpj.get(a) and cnpj.get(b) and cnpj[a] != cnpj[b]:
+            saida.setdefault((a, b), {"a": a, "b": b, "filiais": False, "unioes": [u["id"]]})
+    return [saida[par] for par in sorted(saida)]
 
 
 def _fila(banco: Banco, contrato: Contrato) -> tuple[list[dict], int]:
@@ -331,12 +399,13 @@ def decidir(banco: Banco, contrato: Contrato, sugestao_id: int, *, unir: bool, p
         mapa = _mapa(banco, contrato)
         if unir and (par := mapa.conflito(a, b)):
             x, y = par
-            motivo = (
-                "são matriz e filial (mesma raiz de CNPJ) e não se fundem"
-                if mapa.filiais(x, y)
-                else "alguém já separou. Se mudou de ideia, volte atrás nessa separação primeiro"
-            )
-            raise ErroChaves(f"Unir {a} e {b} juntaria {x} e {y}, que {motivo}.")
+            if mapa.filiais(x, y):
+                motivo = "são matriz e filial (mesma raiz de CNPJ) e não se fundem."
+            else:
+                motivo = "alguém já separou. Se mudou de ideia, volte atrás nessa separação primeiro"
+                numero = _conhecidas(banco, contrato).get(frozenset(par))
+                motivo += f": portaria chaves reabrir {contrato.contrato} {numero}" if numero else "."
+            raise ErroChaves(f"Unir {a} e {b} juntaria {x} e {y}, que {motivo}")
         if not unir and b in mapa.de(a):
             numeros = ", ".join(map(str, _que_ligam(banco, contrato, mapa.de(a))))
             raise ErroChaves(
@@ -351,13 +420,40 @@ def decidir(banco: Banco, contrato: Contrato, sugestao_id: int, *, unir: bool, p
 
 
 def reabrir(banco: Banco, contrato: Contrato, sugestao_id: int) -> dict:
-    """Uma recusa por engano volta para a fila."""
+    """Volta atrás em uma separação, venha ela de um "não" ou de uma união desfeita. O par volta a ser só pergunta."""
     with banco.transacao(contrato.contrato):
         s = _sugestao(banco, contrato, sugestao_id)
-        if s["status"] != "recusada":
-            raise ErroChaves(f"Sugestão {sugestao_id} não foi recusada, então não há o que reabrir.")
+        if sugestao_id not in {x["id"] for x in separacoes(banco, contrato)}:
+            raise ErroChaves(f"Sugestão {sugestao_id} não separa ninguém, então não há o que reabrir.")
         banco.executar("UPDATE sugestao SET status = 'pendente' WHERE id = ?", (sugestao_id,))
+        a, b = s["origem"], s["mestre"]
+        banco.executar(
+            "UPDATE de_para SET separa = 0 WHERE contrato = ? AND ativo = 0 "
+            "AND ((chave_origem = ? AND chave_mestre = ?) OR (chave_origem = ? AND chave_mestre = ?))",
+            (contrato.contrato, a, b, b, a),
+        )
     return s
+
+
+def separacoes(banco: Banco, contrato: Contrato) -> list[dict]:
+    """Os pares que não podem ficar juntos: recusados, ou unidos e depois desfeitos."""
+    unioes = banco.consultar(
+        "SELECT chave_origem AS a, chave_mestre AS b, ativo FROM de_para WHERE contrato = ? "
+        "AND (ativo = 1 OR separa = 1)",
+        (contrato.contrato,),
+    )
+    ativas = {frozenset((x["a"], x["b"])) for x in unioes if x["ativo"]}
+    desfeitas = {frozenset((x["a"], x["b"])) for x in unioes} - ativas
+    sugestoes = banco.consultar(
+        "SELECT id, origem, mestre, regra, status FROM sugestao WHERE contrato = ? AND status <> 'aprovada' "
+        "ORDER BY id DESC",
+        (contrato.contrato,),
+    )
+    return [
+        s | {"desfeita": s["status"] != "recusada"}
+        for s in sugestoes
+        if s["status"] == "recusada" or frozenset((s["origem"], s["mestre"])) in desfeitas
+    ]
 
 
 def _que_ligam(banco: Banco, contrato: Contrato, grupo: set[str]) -> list[int]:
@@ -369,7 +465,7 @@ def _que_ligam(banco: Banco, contrato: Contrato, grupo: set[str]) -> list[int]:
 
 
 def desfazer(banco: Banco, contrato: Contrato, decisao_id: int) -> dict:
-    """Desliga uma união. O registro fica, inativo, e o par volta para a fila.
+    """Desliga uma união. O registro fica, inativo, e o par volta para a fila, separado até alguém decidir de novo.
 
     `ainda_juntos`: outras uniões em vigor que continuam ligando os dois, se houver.
     """
@@ -382,7 +478,7 @@ def desfazer(banco: Banco, contrato: Contrato, decisao_id: int) -> dict:
         if not d[0]["ativo"]:
             raise ErroChaves(f"União {decisao_id} já foi desfeita.")
         a, b, regra = d[0]["chave_origem"], d[0]["chave_mestre"], d[0]["regra"]
-        banco.executar("UPDATE de_para SET ativo = 0 WHERE id = ?", (decisao_id,))
+        banco.executar("UPDATE de_para SET ativo = 0, separa = 1 WHERE id = ?", (decisao_id,))
         sugestao = d[0]["sugestao_id"] or _conhecidas(banco, contrato).get(frozenset((a, b)))
         if sugestao:
             banco.executar("UPDATE sugestao SET status = 'pendente' WHERE id = ?", (sugestao,))

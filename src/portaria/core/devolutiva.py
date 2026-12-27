@@ -13,6 +13,7 @@ from .carga import nome_seguro
 from .validacao import Resultado
 
 _LIMITE_MENSAGEM = 100
+MENOS_LINHAS = "menos_linhas_na_chave"
 STATUS = {
     "ACEITO": "Arquivo aceito",
     "COM_QUARENTENA": "Aceito em parte",
@@ -38,13 +39,42 @@ class Falta:
         return sum(valores) if valores else None
 
     @property
+    def voltaram(self) -> int:
+        """Vieram em um envio mais novo, então é ele que vale."""
+        return sum(x["voltou_em"] is not None for x in self.linhas)
+
+    @property
     def retiradas(self) -> int:
-        return sum(x["retirada"] for x in self.linhas)
+        return sum(x["retirada"] for x in self.linhas if x["voltou_em"] is None)
+
+    @property
+    def abertas(self) -> int:
+        """Continuam no total, esperando alguém decidir."""
+        return self.faltaram - self.voltaram - self.retiradas
 
     @property
     def decidida(self) -> bool:
-        """Só a retirada fica registrada: sem ela, as linhas continuam no total."""
-        return self.retiradas == self.faltaram
+        return not self.abertas
+
+    @property
+    def situacao(self) -> str:
+        """O que aconteceu com as linhas, em uma frase que serve para todas ou para parte delas."""
+        partes = []
+        for n, uma, varias in (
+            (self.retiradas, "foi retirada do total", "foram retiradas do total"),
+            (self.voltaram, "já voltou em outro envio", "já voltaram em outro envio"),
+            (
+                self.abertas,
+                "continua no total até alguém confirmar o cancelamento",
+                "continuam no total até alguém confirmar o cancelamento",
+            ),
+        ):
+            if n == self.faltaram:
+                frase = uma if n == 1 else varias
+                return f"{frase[0].upper()}{frase[1:]}."
+            if n:
+                partes.append(f"{milhar(n)} {uma if n == 1 else varias}")
+        return f"{'; '.join(partes)}."
 
     @property
     def parcial(self) -> bool:
@@ -69,6 +99,7 @@ class Devolutiva:
     avisos: list[dict] = field(default_factory=list)
     alertas: list[dict] = field(default_factory=list)
     ausentes: list[dict] = field(default_factory=list)
+    encolheram: list[dict] = field(default_factory=list)  # chaves que vieram com menos linhas que antes
     vieram: dict[str, int] = field(default_factory=dict)  # período -> linhas aceitas neste lote
     superadas: int = 0
     versao_anterior: int | None = None
@@ -105,7 +136,7 @@ class Devolutiva:
 
     @property
     def a_confirmar(self) -> bool:
-        return bool(self.totais_alterados or self.divisoes_alteradas or self.faltas)
+        return bool(self.totais_alterados or self.divisoes_alteradas or self.faltas or self.encolheram)
 
     @property
     def faltas(self) -> list[Falta]:
@@ -162,14 +193,18 @@ def do_banco(banco: Banco, lote_id: int) -> Devolutiva | None:
         lote_id=lote_id,
         estrutura=[o for o in itens["quarentena"] if o["linha"] is None],
         erros=[o for o in itens["quarentena"] if o["linha"] is not None],
-        avisos=sorted(itens["aviso"], key=lambda o: (o["linha"] or 0, o["coluna"])),
+        avisos=sorted(
+            (o for o in itens["aviso"] if o["regra"] != MENOS_LINHAS),
+            key=lambda o: (o["linha"] or 0, o["coluna"]),
+        ),
+        encolheram=[o for o in itens["aviso"] if o["regra"] == MENOS_LINHAS],
         alertas=banco.consultar(
             "SELECT periodo, grupo, metrica, fechado, antes, depois FROM alerta WHERE lote_id = ? "
             "ORDER BY periodo, grupo, metrica",
             (lote_id,),
         ),
         ausentes=banco.consultar(
-            "SELECT periodo, chave, valor, retirada FROM ausencia WHERE lote_id = ? "
+            "SELECT periodo, chave, valor, retirada, voltou_em FROM ausencia WHERE lote_id = ? "
             "ORDER BY periodo, lote_origem, linha",
             (lote_id,),
         ),
@@ -262,11 +297,9 @@ def falta_em_texto(f: Falta) -> str:
         + (f"{n} linha que veio antes não está" if uma else f"{n} linhas que vieram antes não estão")
         + f" neste arquivo{valor}: {quais}."
     )
-    if f.decidida:
-        return f"{frase} {'Foi retirada' if uma else 'Foram retiradas'} do total."
-    if f.parcial:
-        return f"{frase} Parece que o arquivo veio incompleto: trouxe {milhar(f.vieram)}. Nada saiu do total."
-    return f"{frase} {'Continua' if uma else 'Continuam'} no total até alguém confirmar o cancelamento."
+    if f.parcial and f.abertas:
+        frase += f" Parece que o arquivo veio incompleto: trouxe {milhar(f.vieram)}."
+    return f"{frase} {f.situacao}"
 
 
 def mensagem(d: Devolutiva) -> str:

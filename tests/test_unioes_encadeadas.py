@@ -1,10 +1,11 @@
-"""Uniões que se encadeiam: desfazer X é nunca ter aprovado X, e um "não" vale também por meio de terceiros."""
+"""Uniões que se encadeiam: um "não" vale por meio de terceiros, dá para voltar atrás, e o CNPJ pode mudar."""
 
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
 from portaria.amostras import com_dv
+from portaria.cartorio.ausencias import decidir as retirar
 from portaria.chaves.unificacao import (
     ErroChaves,
     agrupar,
@@ -15,6 +16,7 @@ from portaria.chaves.unificacao import (
     mestres,
     pendentes,
     reabrir,
+    separacoes,
     sugerir,
 )
 from tests.test_chaves import MATRIZ, OUTRA, cadastrar, clientes  # noqa: F401
@@ -130,7 +132,7 @@ def test_recusa_por_engano_pode_ser_reaberta(banco, clientes, cadastrar, unir, f
     reabrir(banco, clientes, numero)
     unir("CB")
     assert mestres(banco, clientes) == {"C": "B"}
-    with pytest.raises(ErroChaves, match="não foi recusada"):
+    with pytest.raises(ErroChaves, match="não separa ninguém"):
         reabrir(banco, clientes, numero)
 
 
@@ -171,3 +173,101 @@ def test_banco_antigo_recupera_o_par_que_a_pessoa_aprovou(destino, clientes):  #
     with Banco(destino) as novo:
         pares = novo.consultar("SELECT chave_origem, chave_mestre FROM de_para ORDER BY id")
         assert [tuple(p.values()) for p in pares] == [("C", "A"), ("C", "B")]
+
+
+def test_separacao_de_uniao_desfeita_tem_volta(banco, clientes, cadastrar, unir, fila):  # noqa: F811
+    """Desfaz as duas uniões de A e junta B com C: A precisa ter como voltar."""
+    tres_iguais(cadastrar)
+    sugerir(banco, clientes)
+    b_a, c_a = fila()[frozenset("BA")], fila()[frozenset("CA")]
+    for uniao in (unir("BA"), unir("CA")):
+        desfazer(banco, clientes, uniao)
+    unir("CB")
+    assert (fila(), bloqueadas(banco, clientes)) == ({}, 2)
+    with pytest.raises(ErroChaves, match=f"portaria chaves reabrir cadastro_clientes {c_a}"):
+        decidir(banco, clientes, b_a, unir=True, por="analista")
+    assert {(s["id"], s["desfeita"]) for s in separacoes(banco, clientes)} == {(b_a, True), (c_a, True)}
+    reabrir(banco, clientes, c_a)
+    assert set(fila()) == {frozenset("BA")}
+    unir("BA")
+    assert mestres(banco, clientes) == {"B": "A", "C": "A"}
+
+
+def test_uniao_automatica_se_desliga_quando_o_cnpj_e_corrigido(banco, clientes, cadastrar, unir, fila):  # noqa: F811
+    cadastrar(("A", MATRIZ, "Um", "Itu"), ("B", MATRIZ, "Dois", "Itu"), ("C", MATRIZ, "Tres", "Itu"))
+    assert sugerir(banco, clientes).unidos == 2
+    cadastrar(("A", OUTRA, "Um", "Itu"), ("B", MATRIZ, "Dois", "Itu"), ("C", MATRIZ, "Tres", "Itu"))
+    r = sugerir(banco, clientes)
+    assert (r.desligadas, r.unidos, publicado(banco)) == (2, 1, {"C": "B"})  # B e C ainda têm o mesmo CNPJ
+    assert {s["regra"] for s in pendentes(banco, clientes)} == {"cnpj_mudou"}
+    assert separacoes(banco, clientes) == []  # ninguém disse que são clientes diferentes
+    unir("BA")
+    r = sugerir(banco, clientes)
+    assert (r.desligadas, r.a_rever, publicado(banco)) == (
+        0,
+        [],
+        {"B": "A", "C": "A"},
+    )  # a pessoa viu e decidiu
+
+
+def test_cnpj_corrigido_que_volta_a_ser_igual_une_de_novo(banco, clientes, cadastrar):  # noqa: F811
+    for nome, cnpj in (("Dois", MATRIZ), ("Dois", OUTRA), ("Dois e meio", MATRIZ)):
+        cadastrar(("A", MATRIZ, "Um", "Itu"), ("B", cnpj, nome, "Itu"))
+        sugerir(banco, clientes)
+        assert publicado(banco) == ({"B": "A"} if cnpj == MATRIZ else {})
+    cadastrar(("A", MATRIZ, "Um", "Itu"), ("B", "", "Dois", "Itu"))
+    assert sugerir(banco, clientes).desligadas == 0  # vazio não contradiz
+    assert pendentes(banco, clientes) == []
+
+
+@pytest.mark.parametrize(("depois", "filiais"), [(FILIAL, True), (OUTRA, False)])
+def test_uniao_de_pessoa_que_o_cnpj_novo_contradiz_e_avisada(
+    banco,
+    clientes,  # noqa: F811
+    cadastrar,  # noqa: F811
+    unir,
+    depois,
+    filiais,
+):
+    cadastrar(("A", MATRIZ, "Loja Boa", "Itu"), ("B", "", "Loja Boa", "Itu"))
+    assert sugerir(banco, clientes).a_rever == []
+    uniao = unir("BA")
+    cadastrar(("A", MATRIZ, "Loja Boa", "Itu"), ("B", depois, "Loja Boa", "Itu"))
+    r = sugerir(banco, clientes)
+    assert r.a_rever == [{"a": "A", "b": "B", "filiais": filiais, "unioes": [uniao]}]
+    assert mestres(banco, clientes) == {"B": "A"}  # quem aprovou foi uma pessoa: avisa, não desfaz
+
+
+def test_quem_sobrou_do_mesmo_cnpj_tambem_e_perguntado(banco, clientes, cadastrar, unir, fila):  # noqa: F811
+    """A foi separado de B e de C. Falta saber se B e C são o mesmo."""
+    cadastrar(("A", MATRIZ, "Um", "Itu"), ("B", MATRIZ, "Dois", "Itu"), ("C", MATRIZ, "Tres", "Itu"))
+    sugerir(banco, clientes)
+    for uniao in [d["id"] for d in decisoes(banco, clientes)]:
+        desfazer(banco, clientes, uniao)
+    unir("BA", sim=False)
+    unir("CA", sim=False)
+    sugerir(banco, clientes)
+    assert set(fila()) == {frozenset("CB")}
+
+
+def test_a_regra_nao_une_de_novo_quem_ja_esta_junto(banco, clientes, cadastrar):  # noqa: F811
+    cadastrar(("C", MATRIZ, "Um", "Itu"), ("E", MATRIZ, "Dois", "Itu"))
+    sugerir(banco, clientes)
+    cadastrar(("A", MATRIZ, "Tres", "Itu"))
+    assert sugerir(banco, clientes).unidos == 1
+    primeira = decisoes(banco, clientes)[-1]
+    assert desfazer(banco, clientes, primeira["id"])["ainda_juntos"] == []
+    assert mestres(banco, clientes) == {"C": "A"}
+
+
+def test_cliente_que_saiu_do_cadastro_nao_e_o_principal(banco, clientes, cadastrar, unir):  # noqa: F811
+    tres_iguais(cadastrar)
+    sugerir(banco, clientes)
+    unir("BA")
+    unir("CA")
+    cadastrar(*((codigo, "", "Padaria Sol", "Itu") for codigo in "BC"))
+    assert publicado(banco) == {"B": "A", "C": "A"}  # faltar não prova que saiu
+    retirar(banco, clientes, 2, retirar=True)
+    assert publicado(banco) == {"A": "B", "C": "B"}
+    retirar(banco, clientes, 2, retirar=False)
+    assert publicado(banco) == {"B": "A", "C": "A"}

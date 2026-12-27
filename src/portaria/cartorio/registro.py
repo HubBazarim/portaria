@@ -29,7 +29,10 @@ class Vigia:
         self.conferir(banco, lote_id)
 
     def conferir(self, banco: Banco, lote_id: int) -> None:
-        """Grava o que mudou nos períodos fechados. Mudança desfeita apaga o alerta."""
+        """Grava o que este lote mudou nos períodos fechados. Mudança desfeita apaga o alerta.
+
+        Uma decisão tardia soma só a sua diferença: o que outros lotes mudaram nesse meio-tempo não é deste.
+        """
         for periodo, fechamento_id in _fechados(banco, self.contrato).items():
             antes, depois = self._antes[periodo], _estado(banco, self.contrato, periodo)
             fechado = _do_fechamento(banco, fechamento_id)
@@ -38,14 +41,16 @@ class Vigia:
                     continue
                 onde = (lote_id, periodo, *c)
                 filtro = "WHERE lote_id = ? AND periodo = ? AND grupo = ? AND metrica = ?"
-                anterior = banco.consultar(f"SELECT antes FROM alerta {filtro}", onde)
-                inicio = anterior[0]["antes"] if anterior else antes.get(c, 0)
+                anterior = banco.consultar(f"SELECT antes, depois FROM alerta {filtro}", onde)
+                inicio, final = antes.get(c, 0), depois.get(c, 0)
+                if anterior:
+                    inicio, final = anterior[0]["antes"], anterior[0]["depois"] + final - inicio
                 banco.executar(f"DELETE FROM alerta {filtro}", onde)
-                if inicio != depois.get(c, 0):
+                if inicio != final:
                     banco.executar(
                         "INSERT INTO alerta (lote_id, periodo, grupo, metrica, fechado, antes, depois) "
                         "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        (*onde, fechado.get(c, 0), inicio, depois.get(c, 0)),
+                        (*onde, fechado.get(c, 0), inicio, final),
                     )
 
 

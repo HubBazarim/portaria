@@ -1,7 +1,7 @@
 """Valida a estrutura e cada linha. Nada é corrigido em silêncio e a conta sempre fecha."""
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -72,7 +72,7 @@ class Resultado:
     linhas_em_branco: int = 0
     linhas_com_erro: int = 0
     valor_retido: int | None = None  # centavos legíveis das linhas em quarentena; pista para a conciliação
-    chaves_retidas: set[tuple] = field(default_factory=set)  # das linhas em quarentena, como texto
+    chaves_retidas: Counter[tuple] = field(default_factory=Counter)  # das linhas em quarentena, como texto
     linhas: list[LinhaAceita] = field(default_factory=list)
     erros: list[Ocorrencia] = field(default_factory=list)
     avisos: list[Ocorrencia] = field(default_factory=list)
@@ -140,11 +140,11 @@ def _validar(contrato: Contrato, nome: str, abrir: Callable[[dict], Planilha]) -
     resultado.erros.sort(key=lambda o: o.linha)
     resultado.avisos.sort(key=lambda o: o.linha)
     indices = [list(contrato.colunas).index(c) for c in contrato.chave]
-    resultado.chaves_retidas = {
+    resultado.chaves_retidas = Counter(
         tuple(str(x.valores[i]) for i in indices)
         for x in resultado.linhas
         if x.numero in ruins and all(x.valores[i] is not None for i in indices)
-    }
+    )
     if contrato.conciliacao:
         i = list(contrato.colunas).index(contrato.conciliacao.valor)
         resultado.valor_retido = sum(x.valores[i] or 0 for x in resultado.linhas if x.numero in ruins)

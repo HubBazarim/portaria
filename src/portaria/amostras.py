@@ -399,6 +399,20 @@ def _comissoes() -> tuple[bytes, dict]:
     return _xlsx_estavel(livro), ficha | {"contrato": "comissoes"}
 
 
+def _comissoes_sem_parcela() -> tuple[bytes, dict]:
+    """As comissões de novo, já corrigidas, mas o recibo R0021 perdeu a segunda parcela. Ninguém avisou."""
+    linhas = [["recibo", "cpf", "pago_em", "comissao", "situacao", "observacao"]]
+    for linha in range(2, 32):
+        if linha != 23:  # em comissoes.xlsx, as linhas 22 e 23 são as duas parcelas do R0021
+            valor = f"{linha * 10.5:.2f}".replace(".", ",")
+            linhas.append([f"R{linha - 1:04d}", "12345678909", f"{linha - 1:02d}/11/2026", valor, "paga", ""])
+    ficha = _ficha(
+        len(linhas) - 1, "ACEITO", estrutura=[{"coluna": "centro", "regra": "coluna_opcional_ausente"}]
+    )
+    menos = [{"recibo": "R0021", "tinha": 2, "veio": 1, "antes": 47_250, "agora": 23_100}]
+    return _csv(linhas, ";", "utf-8-sig"), ficha | {"contrato": "comissoes", "menos_linhas_na_chave": menos}
+
+
 def _recusados(vendas: list[dict]) -> dict[str, tuple[bytes, dict]]:
     """Um arquivo pequeno para cada motivo que recusa tudo."""
     linhas = [_texto(v) for v in vendas[:20]]
@@ -456,7 +470,11 @@ def gerar(semente: int = SEMENTE) -> dict[str, bytes]:
     arquivos["reenvio_alterado.csv"], gabarito["reenvio_alterado.csv"] = _reenvio(vendas)
     arquivos["clientes.csv"], gabarito["clientes.csv"] = _clientes_rotulados(rnd)
     arquivos["reenvio_com_falta.csv"], gabarito["reenvio_com_falta.csv"] = _reenvio_com_falta(vendas)
-    for nome, (conteudo, ficha) in {"comissoes.xlsx": _comissoes(), **_recusados(vendas)}.items():
+    for nome, (conteudo, ficha) in {
+        "comissoes.xlsx": _comissoes(),
+        "comissoes_sem_parcela.csv": _comissoes_sem_parcela(),
+        **_recusados(vendas),
+    }.items():
         arquivos[nome], gabarito[nome] = conteudo, ficha
     arquivos["gabarito.json"] = (json.dumps(gabarito, ensure_ascii=False, indent=1) + "\n").encode()
     return arquivos

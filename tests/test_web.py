@@ -233,3 +233,22 @@ def test_nenhuma_tela_depende_de_script_ou_de_arquivo_de_fora():
     for modelo in (RAIZ / "src/portaria/modelos").glob("*.html.j2"):
         texto = modelo.read_text(encoding="utf-8")
         assert not re.search(r"<script|<link|<img|url\(|@import|https?://| on\w+=", texto), modelo.name
+
+
+def test_contrato_que_mudaria_o_total_vira_pagina_que_explica(cliente, samples, pasta):
+    enviar(cliente, samples / "limpo.csv")
+    contrato = pasta / "contracts" / "vendas.yaml"
+    texto = contrato.read_text(encoding="utf-8")
+    contrato.write_text(
+        texto.replace("chave: [pedido_id, item]", "chave: [pedido_id, item, cnpj]"), encoding="utf-8"
+    )
+    r = enviar(cliente, samples / "reenvio_alterado.csv")
+    assert (r.status_code, "Este contrato mudou" in r.text, "Nada foi gravado" in r.text) == (409, True, True)
+
+
+def test_menos_linhas_na_mesma_chave_aparece_no_que_fazer(cliente, samples):
+    for nome in ("comissoes.xlsx", "comissoes_sem_parcela.csv"):
+        r = enviar(cliente, samples / nome, contrato="comissoes")
+    assert "Confirme 1 item que veio com menos linhas que antes" in r.text
+    assert "R0021 tinha 2 linhas no lote 1" in r.text
+    assert "1 item com menos linhas" in cliente.get("/").text

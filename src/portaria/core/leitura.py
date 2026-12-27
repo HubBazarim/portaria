@@ -25,12 +25,25 @@ _ZIP = b"PK\x03\x04"
 _CORROMPIDO = "O Excel está corrompido ou protegido por senha. Salve uma cópia e reenvie."
 _FORMULA = re.compile(rb"<(?:[\w.-]{1,40}:)?f[\s>/]")  # alguns programas gravam com prefixo: <x:f>
 _LETRA_UTF8 = re.compile(rb"[\xc2-\xdf][\x80-\xbf]|[\xe0-\xef][\x80-\xbf]{2}|[\xf0-\xf4][\x80-\xbf]{3}")
-# "ã" lido no encoding errado vira "Ã£". Só vale ao lado de letra minúscula, para não acusar "MAÇÔ.
-_EMBARALHADO = re.compile("(?<=[a-z])[ÂÃ][\u0080-\u00bf]|[ÂÃ][\u0080-\u00bf](?=[a-z])")
+# Letra com acento lida no encoding errado vira duas: "ã" vira "Ã£", "É" vira "Ã‰", "º" vira "Âº". As que terminam em
+# aspas ou marcador só valem se vier outra letra, para não acusar "MAÇÔ. O "\ufffd" é letra já perdida.
+_EMBARALHADO = re.compile(
+    "(?<=[a-z])[ÂÃ][\u0080-\u00bf]|[ÂÃ][\u0080-\u00bf](?=[a-z])|Â[ªº°§´]"
+    "|Ã[\u0080-\u009f€‚ƒ„†‡ˆ‰Š‹ŒŽ˜™š›œžŸ]|Ã[‘“”•](?=[A-Za-z])|\ufffd"
+)
 
 
 class ErroLeitura(Exception):
     """Arquivo que não dá para ler com segurança. A mensagem é para quem enviou."""
+
+
+class VariasAbas(ErroLeitura):
+    def __init__(self, abas: list[str]):
+        self.abas = abas
+        super().__init__(
+            f"O arquivo tem {len(abas)} abas com dados: {', '.join(abas)}. Deixe só a certa e reenvie, ou combine o "
+            "nome da aba no contrato."
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,12 +136,7 @@ def _registros_csv(conteudo: bytes, planilha: Planilha) -> Iterator[list[str]]:
         raise ErroLeitura("O arquivo é um Excel com nome de .csv. Renomeie para .xlsx ou exporte como CSV.")
     texto, planilha.encoding = _decodificar(conteudo)
     if achado := _EMBARALHADO.search(texto):
-        linha = texto.count("\n", 0, achado.start()) + 1
-        mensagem = (
-            f"Há acentos trocados, como '{achado[0]}' perto da linha {linha}. O arquivo pode ter sido aberto e salvo "
-            "com a codificação errada. Confira na origem."
-        )
-        planilha.avisos.append(("acento_embaralhado", mensagem))
+        _acento_trocado(planilha, achado[0], texto.count("\n", 0, achado.start()) + 1)
     planilha.separador = _detectar_separador(texto)
     leitor = csv.reader(io.StringIO(texto, newline=""), delimiter=planilha.separador, strict=True)
     try:
@@ -137,6 +145,14 @@ def _registros_csv(conteudo: bytes, planilha: Planilha) -> Iterator[list[str]]:
         raise ErroLeitura(
             f"Há aspas abertas ou mal fechadas perto da linha {leitor.line_num}. Corrija e reenvie."
         ) from erro
+
+
+def _acento_trocado(planilha: Planilha, como: str, linha: int) -> None:
+    mensagem = (
+        f"Há acentos trocados, como '{como}' perto da linha {linha}. O arquivo pode ter sido aberto e salvo "
+        "com a codificação errada. Confira na origem."
+    )
+    planilha.avisos.append(("acento_embaralhado", mensagem))
 
 
 def _decodificar(conteudo: bytes) -> tuple[str, str]:
@@ -205,8 +221,13 @@ def _registros_xlsx(conteudo: bytes, aba: str | None, planilha: Planilha) -> Ite
         if tem_formula:
             _recusar_formula_sem_valor(conteudo, folha)
         folha.reset_dimensions()  # a dimensão gravada no arquivo pode mentir e esconder linhas
-        for linha in folha.iter_rows(values_only=True):
-            yield [_texto(v) for v in linha]
+        avisado = False
+        for numero, linha in enumerate(folha.iter_rows(values_only=True), start=1):
+            celulas = [_texto(v) for v in linha]
+            if not avisado and (achado := _EMBARALHADO.search("\n".join(celulas))):
+                _acento_trocado(planilha, achado[0], numero)
+                avisado = True
+            yield celulas
     except ErroLeitura:
         raise
     except Exception as erro:
@@ -223,10 +244,7 @@ def _escolher_aba(livro, planilha: Planilha):
     com_dados = [f for f in livro.worksheets if tem_dados(f)]
     visiveis = [f for f in com_dados if f.sheet_state == "visible"]
     if len(visiveis) > 1:
-        raise ErroLeitura(
-            f"O arquivo tem {len(visiveis)} abas com dados: {', '.join(f.title for f in visiveis)}. Deixe só a "
-            "certa e reenvie, ou combine o nome da aba no contrato."
-        )
+        raise VariasAbas([f.title for f in visiveis])
     if not visiveis:
         raise ErroLeitura("O arquivo não tem dados em nenhuma aba visível.")
     if ocultas := [f.title for f in com_dados if f.sheet_state != "visible"]:

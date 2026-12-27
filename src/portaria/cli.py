@@ -1,4 +1,4 @@
-"""Linha de comando. Saída: 0 tudo aceito, 1 há quarentena, 2 lote rejeitado, 3 erro de uso."""
+"""Linha de comando. Saída: 0 tudo aceito, 1 há quarentena, 2 lote rejeitado, 3 erro de uso, 4 falha inesperada."""
 
 import os
 import socket
@@ -19,7 +19,7 @@ from portaria.core import devolutiva, mapeamento, rascunho
 from portaria.core.banco import Banco, ErroBanco
 from portaria.core.carga import historico as listar_lotes
 from portaria.core.contrato import Contrato, ErroContrato, carregar, ler_texto, localizar, normalizar
-from portaria.core.leitura import ErroLeitura, Planilha, ler_caminho
+from portaria.core.leitura import ErroLeitura, Planilha, VariasAbas, ler_caminho
 from portaria.core.validacao import Resultado, validar_arquivo
 
 app = typer.Typer(
@@ -67,14 +67,20 @@ def _existe(arquivo: Path) -> Path:
 def init(
     amostra: ArquivoArg,
     nome: Annotated[str | None, typer.Option(help="Nome do contrato. Padrão: nome do arquivo.")] = None,
-    aba: Annotated[str | None, typer.Option(help="Aba do Excel. Padrão: a primeira.")] = None,
+    aba: Annotated[
+        str | None, typer.Option(help="Aba do Excel. Só precisa se mais de uma tiver dados.")
+    ] = None,
 ) -> None:
     """Cria um rascunho de contrato a partir de uma amostra, para você revisar."""
     nome = normalizar(nome or _existe(amostra).stem)
     destino = config.pasta_contratos() / f"{nome}.yaml"
     if destino.exists():
         raise ErroUso(f"{destino} já existe. Escolha outro nome com --nome.")
-    texto = rascunho.gerar(ler_caminho(_existe(amostra), aba=aba), nome)
+    try:
+        planilha = ler_caminho(_existe(amostra), aba=aba)
+    except VariasAbas as erro:
+        raise ErroUso(f'{erro}\nPara criar o contrato de uma delas: --aba "{erro.abas[0]}"') from erro
+    texto = rascunho.gerar(planilha, nome)
     ler_texto(texto, destino.name)
     destino.parent.mkdir(parents=True, exist_ok=True)
     destino.write_text(texto, encoding="utf-8", newline="\n")
@@ -120,17 +126,22 @@ def load(
                 f"O contrato mudou: ele entrou com a versão {carga.versao_anterior} e a atual é a {c.versao}. "
                 "Para processar com a atual, repita com --de-novo."
             )
+        if de_novo and not carga.superadas and not carga.versao_anterior:
+            typer.echo(
+                f"--de-novo não mudou nada: as linhas dele já são as que valem, e o contrato continua na versão {c.versao}. "
+                "Se você mudou o contrato, aumente a versao nele e repita."
+                if c.chave
+                else "--de-novo não vale para contrato sem chave: o arquivo contaria em dobro."
+            )
     else:
         _resumo(resultado, 5)
-        for a in recebido.alertas:
-            antes, depois = (devolutiva.medida(a[k], a["metrica"]) for k in ("antes", "depois"))
-            typer.echo(
-                f"ALERTA: {a['periodo']} estava fechado e mudou. {a['grupo'] or 'Total'}: {antes} -> {depois}"
-            )
+        _alertas(recebido.alertas)
         for f in d.faltas:
             typer.echo(
                 f"FALTOU em {devolutiva.falta_em_texto(f)}" if f.periodo else devolutiva.falta_em_texto(f)
             )
+        for o in d.encolheram:
+            typer.echo(f"MENOS LINHAS: {o['mensagem']}")
         if d.faltas:
             typer.echo(f"Se foram canceladas: portaria ausentes {carga.lote_id} --retirar")
         typer.echo(f"Gravado como lote {carga.lote_id}. Devolutiva:")
@@ -245,10 +256,14 @@ def ausentes(
         typer.echo(devolutiva.falta_em_texto(f))
         for x in f.linhas:
             valor = f" | {devolutiva.reais(x['valor'])}" if x["valor"] is not None else ""
-            typer.echo(f"  {x['chave']}{valor} | {'retirada' if x['retirada'] else 'no total'}")
+            situacao = "retirada" if x["retirada"] else "no total"
+            if x["voltou_em"]:
+                situacao = f"voltou no lote {x['voltou_em']}"
+            typer.echo(f"  {x['chave']}{valor} | {situacao}")
     if not faltas:
         typer.echo("Nenhuma linha faltou neste lote.")
     if retirar or devolver:
+        _alertas(d.alertas)
         devolutiva.salvar(d, config.pasta_devolutivas())
 
 
@@ -290,6 +305,20 @@ def chaves_sugerir(contrato: CadastroArg) -> None:
         fila, presas = len(unificacao.pendentes(banco, c)), unificacao.bloqueadas(banco, c)
     typer.echo(f"{r.clientes} cadastros: {r.unidos} unidos por CNPJ idêntico, {r.novas} sugestões novas.")
     typer.echo(f"{len(r.grupos)} grupos de matriz e filiais, mantidos separados.")
+    if r.desligadas:
+        typer.echo(
+            f"ATENÇÃO: {r.desligadas} uniões automáticas foram desligadas, porque os CNPJs deixaram de ser iguais. "
+            "Se ainda são o mesmo cliente, una na revisão."
+        )
+    for x in r.a_rever[:20]:
+        motivo = "matriz e filial" if x["filiais"] else "empresas diferentes"
+        typer.echo(
+            f"ATENÇÃO: {x['a']} e {x['b']} estão unidos, mas hoje têm CNPJ de {motivo}. Para separar: portaria chaves "
+            f"desfazer {contrato} {x['unioes'][0]}"
+            + (f" (uniões do grupo: {', '.join(map(str, x['unioes']))})" if len(x["unioes"]) > 1 else "")
+        )
+    if len(r.a_rever) > 20:
+        typer.echo(f"... e mais {len(r.a_rever) - 20} nessa situação.")
     if r.sem_municipio:
         typer.echo(f"{r.sem_municipio} cadastros sem município ficaram fora da comparação por nome.")
     if r.municipios_grandes:
@@ -297,7 +326,10 @@ def chaves_sugerir(contrato: CadastroArg) -> None:
             f"{r.municipios_grandes} municípios têm cadastros demais: neles só o nome igual foi comparado."
         )
     if presas:
-        typer.echo(f"{presas} fora da fila: juntariam cadastros já separados, ou matriz e filial.")
+        typer.echo(
+            f"{presas} fora da fila: juntariam cadastros já separados, ou matriz e filial. "
+            f"Para ver as separações: portaria chaves decisoes {contrato}"
+        )
     typer.echo(f"{fila} na fila. Decida com: portaria chaves revisar {contrato}")
 
 
@@ -338,29 +370,32 @@ def chaves_revisar(
 
 @app_chaves.command("decisoes")
 def chaves_decisoes(contrato: CadastroArg) -> None:
-    """Lista as uniões e as recusas, da mais nova para a mais antiga."""
+    """Lista as uniões e as separações, da mais nova para a mais antiga."""
     _, c = _abrir(contrato)
     with Banco(config.banco()) as banco:
         for d in unificacao.decisoes(banco, c):
-            situacao = "ativa" if d["ativo"] else "desfeita"
+            situacao = "ativa" if d["ativo"] else "desfeita" if d["separa"] else "desligada"
             typer.echo(
                 f"união {d['id']} | {d['chave_origem']} -> {d['chave_mestre']} | {d['regra']} | "
                 f"{d['decidido_por']} | {d['decidido_em'][:16].replace('T', ' ')} | {situacao}"
             )
-        for s in unificacao.recusas(banco, c):
-            typer.echo(f"recusa {s['id']} | {s['origem']} e {s['mestre']} | {s['regra']}")
+        for s in unificacao.separacoes(banco, c):
+            motivo = "união desfeita" if s["desfeita"] else "recusa"
+            typer.echo(f"separação {s['id']} | {s['origem']} e {s['mestre']} | {s['regra']} | {motivo}")
 
 
 @app_chaves.command("reabrir")
 def chaves_reabrir(
     contrato: CadastroArg,
-    recusa: Annotated[int, typer.Argument(help="Número da recusa.", min=1, max=2**63 - 1)],
+    separacao: Annotated[int, typer.Argument(help="Número da separação.", min=1, max=2**63 - 1)],
 ) -> None:
-    """Devolve à fila um par recusado por engano."""
+    """Volta atrás em uma separação: o par volta a ser só uma pergunta na fila."""
     _, c = _abrir(contrato)
     with Banco(config.banco()) as banco:
-        s = unificacao.reabrir(banco, c, recusa)
-    typer.echo(f"{s['origem']} e {s['mestre']} voltaram para a fila.")
+        s = unificacao.reabrir(banco, c, separacao)
+    typer.echo(
+        f"{s['origem']} e {s['mestre']} não estão mais separados. Decida em: portaria chaves revisar {contrato}"
+    )
 
 
 @app_chaves.command("desfazer")
@@ -407,6 +442,14 @@ def _porta_livre(porta: int) -> bool:
         except OSError:
             return False
         return True
+
+
+def _alertas(alertas: list[dict]) -> None:
+    for a in alertas:
+        antes, depois = (devolutiva.medida(a[k], a["metrica"]) for k in ("antes", "depois"))
+        typer.echo(
+            f"ALERTA: {a['periodo']} estava fechado e mudou. {a['grupo'] or 'Total'}: {antes} -> {depois}"
+        )
 
 
 def _resumo(r: Resultado, mostrar: int) -> None:

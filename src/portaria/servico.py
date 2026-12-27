@@ -5,6 +5,7 @@ from pathlib import Path
 
 from portaria.cartorio import ausencias
 from portaria.cartorio.registro import Vigia
+from portaria.chaves.unificacao import publicar
 from portaria.core import devolutiva
 from portaria.core.banco import Banco
 from portaria.core.carga import Carga, carregar, historico
@@ -24,7 +25,7 @@ class Recebimento:
 
 
 class _Cartorio(Vigia):
-    """O que acontece junto de toda carga: vigiar períodos fechados e anotar o que não veio."""
+    """O que acontece junto de toda carga: vigiar períodos fechados, anotar o que não veio e refazer `chave_final`."""
 
     def __init__(self, resultado: Resultado):
         super().__init__(resultado.contrato)
@@ -33,6 +34,7 @@ class _Cartorio(Vigia):
     def depois(self, banco: Banco, lote_id: int) -> None:
         super().depois(banco, lote_id)
         ausencias.anotar(banco, self.contrato, lote_id, self._resultado)
+        publicar(banco, self.contrato)
 
 
 def receber(banco: Banco, resultado: Resultado, *, de_novo: bool = False) -> Recebimento:
@@ -60,21 +62,30 @@ def recebidos(banco: Banco, limite: int = 20) -> list[dict]:
         "SELECT DISTINCT lote_id, periodo FROM alerta WHERE lote_id >= ? ORDER BY lote_id, periodo", desde
     ):
         fechados.setdefault(x["lote_id"], []).append(devolutiva.mes_por_extenso(x["periodo"]))
-    faltas = {
-        x["lote_id"]: (x["todas"], x["retiradas"])
-        for x in banco.consultar(
-            "SELECT lote_id, COUNT(*) AS todas, SUM(CASE WHEN retirada THEN 1 ELSE 0 END) AS retiradas "
-            "FROM ausencia WHERE lote_id >= ? GROUP BY lote_id",
-            desde,
+    faltas, encolheram = (
+        {x["lote_id"]: x["n"] for x in banco.consultar(sql, valores)}
+        for sql, valores in (
+            (
+                "SELECT lote_id, COUNT(*) AS n FROM ausencia WHERE lote_id >= ? AND retirada = 0 "
+                "AND voltou_em IS NULL GROUP BY lote_id",
+                desde,
+            ),
+            (
+                "SELECT lote_id, COUNT(*) AS n FROM aviso WHERE lote_id >= ? AND regra = ? GROUP BY lote_id",
+                (*desde, devolutiva.MENOS_LINHAS),
+            ),
         )
-    }
+    )
     for lote in lotes:
         lote["pontos"] = pontos = []
         if meses := fechados.get(lote["id"]):
             pontos.append(f"Mudou mês fechado: {', '.join(meses)}")
-        todas, retiradas = faltas.get(lote["id"], (0, 0))
-        if n := todas - retiradas:
+        if n := faltas.get(lote["id"]):
             pontos.append("1 linha faltou" if n == 1 else f"{devolutiva.milhar(n)} linhas faltaram")
+        if n := encolheram.get(lote["id"]):
+            pontos.append(
+                "1 item com menos linhas" if n == 1 else f"{devolutiva.milhar(n)} itens com menos linhas"
+            )
     return lotes
 
 

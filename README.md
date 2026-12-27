@@ -1,5 +1,14 @@
 # Portaria
 
+Confere planilhas e CSVs antes de eles entrarem no banco. O que está certo entra; o que tem erro volta para quem enviou,
+com o motivo em português. Roda no seu computador, com SQLite ou PostgreSQL.
+
+![Página da Portaria: 802 linhas recebidas, 774 aceitas e 28 em quarentena, com o que fazer em seguida](docs/pagina.png)
+
+**[Manual de uso](docs/MANUAL.md)** · **[O que é e quando usar (PDF)](docs/portaria-explicada.pdf)** · [Como usar](#como-usar) ·
+[Evidências](#evidências) · [Limites](#limites) · [Arquitetura](#arquitetura) ·
+[Uso de IA](#uso-de-ia) · [Decisões](DECISIONS.md)
+
 ## Problema
 
 Áreas comerciais mandam planilhas todo mês. O nome da coluna muda, o CNPJ vira número, o valor vem com
@@ -150,7 +159,8 @@ Agregado não é garantia de anonimato: o que protege e o que não protege está
 
 ## Como usar
 
-No PowerShell, dentro da pasta do projeto, com Python 3.12 ou mais novo. Confira antes com `python --version`: se vier 3.11 ou menos, troque
+O [manual](docs/MANUAL.md) explica cada passo; aqui está o caminho curto. Baixe o projeto (botão **Code** do GitHub, ou
+`git clone`) e abra o PowerShell dentro da pasta dele, com Python 3.12 ou mais novo. Confira antes com `python --version`: se vier 3.11 ou menos, troque
 `python` na primeira linha pelo caminho completo do 3.12.
 
 ```powershell
@@ -249,4 +259,5 @@ modelo vem de `OLLAMA_MODEL`; use o nome que aparece em `ollama list`:
 O modelo entende sinônimo, mas também liga "Frete" e "Desconto" a `valor`. Por isso ele só sugere.
 
 **Na construção.** Código, testes e textos foram escritos com o Claude Code a partir de [docs/SPEC.md](docs/SPEC.md).
-Quem verifica são os testes, o gabarito e a revisão humana.
+Quem verifica são os testes, o gabarito e quatro revisões feitas por IA em sessões separadas, com os achados em
+[docs/PROGRESS.md](docs/PROGRESS.md). Nenhuma pessoa revisou o código linha a linha.

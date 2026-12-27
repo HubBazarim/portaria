@@ -1,0 +1,97 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Portaria: o que é, por que existe e quando usar</title><style>
+@page { size: A4; margin: 18mm 18mm 17mm; @bottom-right { content: counter(page) " de " counter(pages); font: 9pt "Segoe UI"; color: #535d75; } @bottom-left { content: "Portaria"; font: 9pt "Segoe UI"; color: #535d75; } }
+* { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; color: #1a2233; font: 10.6pt/1.5 "Segoe UI", sans-serif; }
+h1, h2, h3, .placa, .n { font-family: Bahnschrift, "Segoe UI", sans-serif; font-weight: 600; line-height: 1.15; break-after: avoid; }
+h1 { font-size: 27pt; margin: 9mm 0 3mm; } h2 { font-size: 17pt; margin: 9mm 0 2.5mm; color: #1d3f8f; } h3 { font-size: 12pt; margin: 5mm 0 1mm; }
+p { margin: 0 0 3mm; } ul, ol { margin: 0 0 3mm; padding-left: 6mm; } li { margin: 0 0 1.4mm; }
+a { color: #1d3f8f; } .placa { display: inline-block; padding: 2.4mm 5mm 2.1mm; border-radius: 1.4mm; background: #1d3f8f; color: #fff; font-size: 13pt; box-shadow: inset 0 0 0 .5mm #1d3f8f, inset 0 0 0 .9mm #fff; }
+.abre { font-size: 13pt; line-height: 1.45; }
+table { width: 100%; border-collapse: collapse; margin: 1mm 0 4mm; font-size: 9.6pt; line-height: 1.4; } th { text-align: left; color: #535d75; font-weight: 600; } th, td { padding: 1.7mm 3mm 1.7mm 0; border-bottom: .25mm solid #ccd3df; vertical-align: top; } tr { break-inside: avoid; } thead { display: table-header-group; } td:first-child { font-weight: 600; }
+code { font: 9.2pt Consolas, monospace; } pre { background: #e9ecf1; border-radius: 1.2mm; padding: 3mm 4mm; margin: 0 0 4mm; font: 8.8pt/1.5 Consolas, monospace; white-space: pre-wrap; break-inside: avoid; } pre code { font: inherit; }
+img { max-width: 100%; border: .25mm solid #ccd3df; border-radius: 1.2mm; break-inside: avoid; } blockquote { margin: 0 0 4mm; padding: 2.5mm 4mm; background: #fdf3d3; border-radius: 1.2mm; break-inside: avoid; } blockquote p { margin: 0; }
+.cancela { display: flex; gap: .6mm; height: 5mm; margin: 1.5mm 0 2mm; } .cancela i { flex: 774; background: #1f7a4d; border-radius: 1mm 0 0 1mm; } .cancela b { flex: 28; border-radius: 0 1mm 1mm 0; background: repeating-linear-gradient(-55deg, #f0b400 0 1.4mm, #2a2e38 1.4mm 2.8mm); }
+.conta { font: 600 15pt Bahnschrift, "Segoe UI"; margin: 5mm 0 0; } .conta small { font: 10pt "Segoe UI"; color: #535d75; margin-right: 2mm; }
+.duas { display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; } .duas h3 { margin-top: 0; } .junto { break-inside: avoid; }
+svg text { font-family: "Segoe UI"; }
+p:has(+ pre), p:has(+ img), p:has(+ p > img) { break-after: avoid; } p > img[src="pagina.png"] { width: 82%; }
+</style></head><body>
+<span class="placa">Portaria</span>
+<h1>O que é, por que existe e quando usar</h1>
+<p class="abre">A Portaria confere planilhas e CSVs antes de eles entrarem no banco de dados. O que está certo entra. O que tem erro fica separado, e quem enviou recebe o motivo em português.</p>
+<p>O nome vem da portaria de um prédio: ninguém é barrado sem explicação, e ninguém entra sem ser anotado.</p>
+<p class="conta">802 <small>linhas recebidas</small> = 774 <small>aceitas</small> + 28 <small>em quarentena</small></p>
+<div class="cancela"><i></i><b></b></div>
+<p>Esse é o resultado em uma planilha de teste com 28 linhas problemáticas plantadas de propósito. A Portaria separou as 28 e nenhuma correta.</p>
+
+<h2>Por que ela existe</h2>
+<p>Áreas comerciais mandam planilhas todo mês, e cada mês vem de um jeito:</p>
+<ul><li>o Excel transforma o CNPJ em número e perde dígitos;</li><li>o valor vem com ponto no lugar da vírgula;</li><li>o título de uma coluna muda;</li><li>um mês que já estava fechado volta diferente, e ninguém avisa;</li><li>uma venda some do arquivo novo, e não se sabe se foi cancelada ou esquecida.</li></ul>
+<p>O erro costuma aparecer só no painel, dias depois. Aí alguém gasta a tarde procurando de onde veio aquele número. A Portaria leva essa conferência para a entrada, quando ainda dá para perguntar a quem enviou.</p>
+
+<h2>Como funciona</h2>
+<svg viewBox="0 0 660 235" width="100%" role="img" aria-label="O arquivo passa pela leitura e pela conferência contra o contrato. Linhas certas vão para o banco; linhas com erro vão para a quarentena e viram uma mensagem para quem enviou.">
+<defs><marker id="s" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8z" fill="#535d75"/></marker></defs>
+<g fill="none" stroke="#535d75" stroke-width="1.5" marker-end="url(#s)"><path d="M122 60H156"/><path d="M280 60H314"/><path d="M450 60H506"/><path d="M382 92V146"/><path d="M314 178H282"/><path d="M156 178H62V96"/><path d="M582 92V146"/></g>
+<g fill="#e9ecf1" stroke="#ccd3df"><rect x="2" y="28" width="120" height="64" rx="5"/><rect x="158" y="28" width="122" height="64" rx="5"/></g><rect x="316" y="28" width="134" height="64" rx="5" fill="#1d3f8f"/><rect x="508" y="28" width="150" height="64" rx="5" fill="#1f7a4d"/><rect x="316" y="148" width="134" height="60" rx="5" fill="#fdf3d3" stroke="#f0b400" stroke-width="1.5"/><rect x="158" y="148" width="122" height="60" rx="5" fill="#e9ecf1" stroke="#ccd3df"/><rect x="508" y="148" width="150" height="60" rx="5" fill="#e9ecf1" stroke="#ccd3df"/>
+<g font-size="13" font-weight="600" text-anchor="middle" fill="#1a2233"><text x="62" y="56">Planilha</text><text x="219" y="56">Leitura</text><text x="383" y="56" fill="#fff">Conferência</text><text x="583" y="56" fill="#fff">Banco de dados</text><text x="383" y="174">Quarentena</text><text x="219" y="174">Mensagem</text><text x="583" y="174">Uso dos números</text></g>
+<g font-size="11" text-anchor="middle" fill="#1a2233"><text x="62" y="74">CSV ou Excel</text><text x="219" y="74">tudo como texto</text><text x="383" y="74" fill="#fff">contra o contrato</text><text x="583" y="74" fill="#fff">SQLite ou PostgreSQL</text><text x="383" y="192">linha, coluna, motivo</text><text x="219" y="192">para quem enviou</text><text x="583" y="192">Power BI, SQL, página</text></g>
+<g font-size="11" fill="#535d75"><text x="462" y="51">certas</text><text x="390" y="124">com erro</text><text x="70" y="140">volta corrigida</text></g></svg>
+<p>O <strong>contrato</strong> é o combinado com quem envia, escrito em um arquivo de texto: quais colunas vêm, de que tipo são e quais limites valem. A própria Portaria cria o rascunho a partir de uma planilha que você já recebeu.</p>
+<img src="pagina.png" alt="Página da Portaria com um arquivo aceito em parte" style="width:78%">
+
+<h2>O que ela resolve</h2>
+<table><thead><tr><th style="width:31%">Situação</th><th>O que a Portaria faz</th></tr></thead><tbody>
+<tr><td>Linha com erro</td><td>Separa a linha, diz o motivo e escreve a mensagem para quem enviou. Você copia e envia.</td></tr>
+<tr><td>O mesmo arquivo chega duas vezes</td><td>Grava uma vez só.</td></tr>
+<tr><td>Um mês fechado mudou</td><td>Mostra o valor de antes e o de depois e pergunta se a mudança era esperada.</td></tr>
+<tr><td>Uma venda sumiu do arquivo novo</td><td>Mantém a venda no total e avisa. Uma pessoa decide se ela sai.</td></tr>
+<tr><td>Dois totais não batem</td><td>Explica a diferença: o que entrou, o que saiu, o que mudou. O que sobra aparece como "não explicado".</td></tr>
+<tr><td>O título da coluna mudou</td><td>Sugere a correspondência e só grava com a sua aprovação.</td></tr>
+<tr><td>O mesmo cliente com três nomes</td><td>Une sozinha só CNPJ idêntico. Nome parecido vai para uma fila, e uma pessoa decide.</td></tr>
+<tr><td>Um agente de IA quer consultar</td><td>Entrega somas de grupos com 10 registros ou mais, nunca linhas.</td></tr></tbody></table>
+
+<h2>Quatro ideias que guiam tudo</h2>
+<h3>Nada é corrigido em silêncio</h3><p>A Portaria não troca um valor errado por um palpite. Ajustes de forma, como tirar um espaço sobrando ou completar os zeros de um CNPJ, saem na lista de avisos.</p>
+<h3>A conta sempre fecha</h3><p>Recebidas é igual a aceitas mais quarentena, em todo arquivo. O próprio banco recusa um lote que não feche.</p>
+<h3>Na dúvida, uma pessoa decide</h3><p>Faltar no arquivo não prova cancelamento, e nome parecido não prova que é o mesmo cliente. Ela mostra o caso, espera a resposta, e a decisão pode ser desfeita.</p>
+<h3>O passado não muda sozinho</h3><p>Mudar o contrato de um jeito que alteraria totais já gravados é recusado, com o motivo e a saída.</p>
+
+<h2>O que ela usa, e por quê</h2>
+<table><thead><tr><th style="width:27%">Peça</th><th style="width:29%">Para quê</th><th>Por que essa</th></tr></thead><tbody>
+<tr><td>Python 3.12</td><td>a ferramenta inteira</td><td>Linguagem comum em análise de dados, com boas bibliotecas para Excel e banco.</td></tr>
+<tr><td>Contrato em YAML</td><td>as regras de cada planilha</td><td>É texto simples: dá para ler, revisar e guardar o histórico sem mexer no código.</td></tr>
+<tr><td>Pydantic</td><td>conferir o próprio contrato</td><td>Um contrato mal escrito é recusado, e a mensagem aponta o campo.</td></tr>
+<tr><td>openpyxl</td><td>ler o Excel</td><td>Lê sem precisar do Excel instalado e não executa macros nem fórmulas.</td></tr>
+<tr><td>Regras próprias</td><td>validar linha a linha</td><td>O motivo sai por linha e coluna, em português. A alternativa pronta (pandera) exigiria adaptar tudo isso.</td></tr>
+<tr><td>SQLite</td><td>banco padrão</td><td>É um arquivo só, sem servidor para instalar.</td></tr>
+<tr><td>PostgreSQL</td><td>banco para mais gente</td><td>Aguenta várias pessoas consultando, controla quem vê o quê, e o Power BI lê direto.</td></tr>
+<tr><td>Typer e FastAPI</td><td>comandos e página</td><td>Os comandos servem para automatizar; a página, para quem prefere clicar. Os dois usam o mesmo núcleo.</td></tr>
+<tr><td>Docker</td><td>subir página e banco juntos</td><td>Um comando monta tudo igual em qualquer computador. É opcional.</td></tr>
+<tr><td>Ollama</td><td>sugerir títulos de coluna</td><td>O modelo de IA roda no seu computador e recebe só títulos e tipos, nunca valores. É opcional.</td></tr>
+<tr><td>MCP</td><td>atender agentes de IA</td><td>É um padrão aberto para ligar agentes a ferramentas. Aqui só saem somas. É opcional.</td></tr>
+<tr><td>pytest, Hypothesis e Ruff</td><td>testes e qualidade</td><td>São 585 testes nos dois bancos, parte deles com casos sorteados.</td></tr></tbody></table>
+<p><strong>Dinheiro</strong> é guardado em centavos inteiros. Com número decimal comum de computador, somas longas acumulam diferenças de centavos.</p>
+<h3>Onde a IA entra, e onde não entra</h3>
+<p>Conferir, separar, somar e comparar são regras fixas: o mesmo arquivo dá sempre o mesmo resultado. A IA só sugere a qual coluna um título novo corresponde. No teste com 21 títulos, o modelo qwen3 4B acertou os 21, mas também ligou 6 de 8 colunas que não deviam ser ligadas. Por isso ela sugere, e uma pessoa aprova.</p>
+
+<div class="junto"><h2>Quando usar</h2>
+<div class="duas"><div><h3>Vale a pena</h3><ul><li>A mesma planilha chega todo mês, de outra área ou de fora da empresa.</li><li>Alguém responde pelos números depois.</li><li>Os dados têm CNPJ, CPF, datas e valores no formato brasileiro.</li><li>Meses fechados não podem mudar sem aviso.</li><li>Os dados não podem sair do computador.</li></ul></div>
+<div><h3>Não é para isso</h3><ul><li>Planilha usada uma vez só: criar o contrato dá mais trabalho que conferir à mão.</li><li>Dados que já vêm de um sistema com validação própria.</li><li>Várias pessoas usando a página ao mesmo tempo: ela não tem login e só abre na própria máquina.</li><li>Corrigir os dados automaticamente.</li><li>Saber se um CNPJ existe: ela confere os dígitos, não consulta a Receita.</li></ul></div></div></div>
+
+<h2>Um mês de uso, na prática</h2>
+<ol><li>O comercial manda a planilha de outubro. Você abre a página, escolhe o arquivo e clica em <strong>Conferir e gravar</strong>.</li><li>Entram 774 linhas, e 28 ficam separadas. Você copia a mensagem pronta e responde o e-mail.</li><li>A correção chega. Você grava o arquivo novo, e ele substitui a versão anterior daquelas linhas.</li><li>Com os números conferidos, você fecha outubro.</li><li>Em novembro, chega um reenvio de outubro com três vendas a menos. A Portaria mostra quais são, quanto somam e espera a sua decisão.</li></ol>
+<img src="faltas.png" alt="Bloco da página com três linhas que faltaram e os botões de decisão" style="width:78%">
+
+<h2>O que foi medido, e o que ainda não se sabe</h2>
+<table><thead><tr><th style="width:44%">Medida</th><th>Resultado</th></tr></thead><tbody><tr><td>Erros plantados nos arquivos de teste</td><td>todos encontrados, nas 36 regras, sem alarme falso</td></tr><tr><td>100 mil linhas em CSV</td><td>4 a 5 segundos (i5-10400F, 16 GB)</td></tr><tr><td>100 mil linhas em Excel</td><td>17 a 21 segundos, na mesma máquina</td></tr></tbody></table>
+<ul><li>As planilhas de teste são inventadas. Elas provam que as regras funcionam, não com que frequência esses erros acontecem em uma empresa.</li><li>Um valor errado no formato certo entra: R$ 100 no lugar de R$ 1.000, por exemplo. O contrato pode limitar mínimo e máximo.</li><li>Se ninguém ler o aviso de uma venda que faltou, ela continua no total.</li><li>Código, testes e textos foram escritos com o Claude Code. As revisões também foram feitas por IA, em sessões separadas. Nenhuma pessoa revisou o código linha a linha.</li></ul>
+
+<div class="junto"><h2>Para começar</h2>
+<p>Com Python 3.12 ou mais novo, no PowerShell, dentro da pasta do projeto:</p>
+<pre>python -m venv .venv
+.venv\Scripts\python -m pip install -c constraints.txt -e .
+.venv\Scripts\portaria serve</pre>
+<p>Escolha <code>samples\erros_de_linha.csv</code>, o contrato <code>vendas</code> e clique em <strong>Conferir sem gravar</strong>. O passo a passo completo está no manual, em <code>docs\MANUAL.md</code>.</p>
+<p style="color:#535d75">Versão 1.9, dezembro de 2026.</p></div>
+</body></html>

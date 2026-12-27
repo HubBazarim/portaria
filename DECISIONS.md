@@ -1,19 +1,19 @@
 # Decisões
 
 Cada item diz o que mudou em relação à SPEC (ou onde ela deixava em aberto), e por quê.
-**Status:** `aceita` = você confirmou · `padrão` = escolhi para não travar; troque se discordar.
+**Situação:** `aceita` = o dono do projeto confirmou · `padrão` = escolhida durante a construção, que foi feita com o
+Claude Code; pode ser trocada.
 
 ## D01 · Windows no lugar do WSL — aceita (27/12/2026)
-A SPEC pede WSL, mas a máquina só tem a distro interna do Docker. O projeto roda no Windows e o CI
-testa em Windows e Linux.
+A SPEC original pedia WSL. O projeto foi feito e é usado no Windows, e o CI testa em Windows e Linux.
 
 ## D02 · venv + pip no lugar do uv — aceita (27/12/2026)
-O `uv` não está instalado e a instalação não foi autorizada. As versões ficam fixadas em
+Para não exigir mais um programa instalado. As versões ficam fixadas em
 `constraints.txt`, que faz o papel do `uv.lock`. O `pyproject.toml` é padrão: migrar depois é rodar
 `uv lock` e trocar os comandos do CI e do CLAUDE.md.
 
 ## D03 · Fases em sequência, na mesma sessão — aceita (27/12/2026)
-A SPEC pede uma fase por sessão com aprovação entre elas. Você pediu para seguir direto. Cada fase
+A SPEC original pedia uma fase por sessão, com aprovação entre elas. O dono do projeto preferiu seguir direto. Cada fase
 continua tendo os próprios testes e o próprio commit.
 
 ## D04 · Regras próprias no lugar do pandera — padrão

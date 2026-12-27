@@ -190,7 +190,7 @@ def mapear(
     else:
         for s in _sugestoes(c, planilha):
             alerta = "o modelo sugeriu; confira o significado" if s.origem == "modelo" else "nome parecido"
-            if typer.confirm(f"'{s.titulo}' é a coluna '{s.coluna}'? ({alerta})", default=False):
+            if _sim(f"'{s.titulo}' é a coluna '{s.coluna}'? ({alerta})"):
                 aprovados[s.titulo] = s.coluna
     if not aprovados:
         sobra = f" Ainda faltam: {', '.join(faltando)}." if faltando else ""
@@ -199,6 +199,15 @@ def mapear(
     novo = mapeamento.gravar_apelidos(caminho, aprovados)
     plural = "apelido gravado" if len(aprovados) == 1 else "apelidos gravados"
     typer.echo(f"{len(aprovados)} {plural} em {caminho}. O contrato agora é a versão {novo.versao}.")
+
+
+def _sim(pergunta: str) -> bool:
+    """O typer.confirm só entende y e n. Aqui vale s ou n, e Enter é não."""
+    while True:
+        resposta = typer.prompt(f"{pergunta} [s/N]", default="n", show_default=False).strip().lower()
+        if resposta in ("s", "sim", "y", "n", "não", "nao"):
+            return resposta[0] in "sy"
+        typer.echo("Responda s ou n.")
 
 
 def _sugestoes(c: Contrato, planilha: Planilha) -> list[mapeamento.Sugestao]:

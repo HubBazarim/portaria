@@ -12,13 +12,11 @@
 | 7 | v1.3 Chaves | pronta |
 | 8 | v1.4 Cortina | pronta |
 
-## Só você pode fazer
-- [ ] Fase 0: descrever 2 planilhas reais que já viu (só a estrutura) e conversar com alguém do comercial.
-- [ ] Fase 2: conferir 10 linhas de quarentena à mão.
-- [ ] Fase 7: decidir a fila de clientes parecidos quando houver um cadastro real.
-- [ ] Fase 4: revisar o README e gravar o vídeo de 60 a 90 segundos.
-- [ ] Cronometrar quanto você leva para conferir uma planilha sem e com a Portaria (métrica da seção 2).
-- [ ] Publicar no GitHub (nada foi enviado).
+## O que ainda depende de uma pessoa
+- [ ] Mostrar a Portaria a alguém que recebe planilhas de outras áreas e ouvir se o problema é esse mesmo.
+- [ ] Decidir a fila de clientes parecidos com um cadastro real: até aqui, só cadastro inventado.
+- [ ] Cronometrar a conferência de uma planilha sem e com a Portaria.
+- [ ] Revisar o código. As revisões registradas abaixo foram feitas por IA, em sessões separadas da que escreveu.
 
 ## Registro
 ### Fase 0
@@ -146,3 +144,11 @@ A mesma revisão conferiu a v1.5 e achou 1 problema grave, 5 médios e 9 leves. 
 - Os roteiros da revisão rodaram de novo nos dois bancos. O sorteio de cargas e decisões passou em 378 sequências (321 em
   SQLite, 57 em PostgreSQL). O modelo que confere o sorteio foi reescrito para as regras novas; com ele, 13 de 60 sequências
   falham no código da v1.8.
+
+### Preparação para publicar
+- `docker compose` a partir de um clone novo: página e banco saudáveis, cinco arquivos enviados pela página, uma decisão, e os
+  dados continuaram depois de derrubar e subir. Pedido vindo de outro site: recusado (403).
+- Os passos do CI rodados à mão em um contêiner Linux, com PostgreSQL: Ruff limpo e 585 testes passam.
+- Novos: [manual de uso](MANUAL.md), com os comandos executados em uma pasta limpa, e [PDF que explica a ferramenta](portaria-explicada.pdf).
+- Corrigido ao escrever o manual: `portaria mapear` perguntava `[y/N]` e recusava "s" como resposta.
+- Não testado: o CI dentro do GitHub, Firefox e Safari.

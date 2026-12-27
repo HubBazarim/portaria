@@ -133,3 +133,16 @@ A mesma revisão conferiu a v1.5 e achou 1 problema grave, 5 médios e 9 leves. 
 - 561 testes passam em SQLite e PostgreSQL. Tempo: CSV 4,7 s e XLSX 18,5 s para 100 mil linhas.
 - 33 testes falham no código da v1.7 (medido em SQLite). Parte deles por frase que mudou ou por tabela que não existia lá.
 - Não testado: CI no GitHub e `docker compose` com esta versão, Firefox e Safari.
+
+### v1.9: correções da conferência da v1.8
+- **Revisão da v1.8:** 2 graves, 3 médios e 8 leves, repetidos antes de corrigir.
+  - Graves: "tirar do total" levava junto a linha que alguém tinha mandado manter; parcela com o mês corrigido contava nos
+    dois meses com "tudo certo".
+  - Médios: trocar a coluna de período nas parcelas trazia de volta linha já substituída; parcela com erro em um mês escondia
+    a falta em outro; em banco da v1.7, trocar a coluna de valor logo após atualizar mudava mês fechado em silêncio.
+- Achado durante a correção, antes de entregar: a primeira carga em um banco criado até a v1.6 falharia, porque a visão
+  daquela época não tinha o número da linha. Bancos criados pela v1.5, v1.6 e v1.7 foram abertos nos dois bancos.
+- 585 testes passam em SQLite e PostgreSQL. 13 testes, medidos em SQLite, falham no código da v1.8.
+- Os roteiros da revisão rodaram de novo nos dois bancos. O sorteio de cargas e decisões passou em 378 sequências (321 em
+  SQLite, 57 em PostgreSQL). O modelo que confere o sorteio foi reescrito para as regras novas; com ele, 13 de 60 sequências
+  falham no código da v1.8.

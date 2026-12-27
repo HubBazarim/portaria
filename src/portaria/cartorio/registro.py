@@ -41,13 +41,12 @@ class Vigia:
                     continue
                 onde = (lote_id, periodo, *c)
                 filtro = "WHERE lote_id = ? AND periodo = ? AND grupo = ? AND metrica = ?"
-                # Alerta de um fechamento que já foi refeito é página virada: a conta recomeça do fechamento novo.
-                sem_numero = (
-                    0 if _refeito(banco, fechamento_id) else fechamento_id
-                )  # alerta gravado até a v1.7
+                # Alerta de um fechamento que já foi refeito é página virada: a conta recomeça do fechamento novo. Até a
+                # v1.7 o alerta não dizia de qual fechamento era; o valor fechado diz.
                 anterior = banco.consultar(
-                    f"SELECT antes, depois FROM alerta {filtro} AND COALESCE(fechamento_id, ?) = ?",
-                    (*onde, sem_numero, fechamento_id),
+                    f"SELECT antes, depois FROM alerta {filtro} "
+                    "AND (fechamento_id = ? OR (fechamento_id IS NULL AND fechado = ?))",
+                    (*onde, fechamento_id, fechado.get(c, 0)),
                 )
                 inicio, final = antes.get(c, 0), depois.get(c, 0)
                 if anterior:
@@ -95,17 +94,6 @@ def _fechados(banco: Banco, contrato: Contrato) -> dict[str, int]:
         (contrato.contrato,),
     )
     return {x["periodo"]: x["id"] for x in linhas}
-
-
-def _refeito(banco: Banco, fechamento_id: int) -> bool:
-    """O mês já teve outro fechamento antes deste."""
-    return bool(
-        banco.consultar(
-            "SELECT 1 AS x FROM fechamento a JOIN fechamento b ON a.contrato = b.contrato AND a.periodo = b.periodo "
-            "AND a.id < b.id WHERE b.id = ?",
-            (fechamento_id,),
-        )
-    )
 
 
 def _do_fechamento(banco: Banco, fechamento_id: int) -> Numeros:

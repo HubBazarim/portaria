@@ -129,14 +129,14 @@ def carregar(
             conferir_contrato(banco, contrato)
             if acompanhante:
                 acompanhante.antes(banco)
-            de_volta = _preparar_tabela(banco, contrato)
+            voltaram, sairam = _preparar_tabela(banco, contrato)
             _linhas(banco, contrato, lote_id, resultado)
             # Só para comparar lotes: fica no banco, ao lado dos dados, e nunca é exibida.
             banco.varios(
                 "INSERT INTO chave_retida (lote_id, chave) VALUES (?, ?)",
                 [(lote_id, _SEPARADOR.join(chave)) for chave in sorted(resultado.chaves_retidas)],
             )
-            _avisar_quem_opera(banco, contrato, lote_id, de_volta)
+            _avisar_quem_opera(banco, contrato, lote_id, voltaram, sairam)
             _guardar_base(banco, contrato)
             if acompanhante:
                 acompanhante.depois(banco, lote_id)
@@ -165,8 +165,8 @@ def _linhas(banco: Banco, contrato: Contrato, lote_id: int, resultado: Resultado
     )
 
 
-def _preparar_tabela(banco: Banco, contrato: Contrato) -> int:
-    """Devolve quantas linhas antigas voltaram ao total com a visão nova."""
+def _preparar_tabela(banco: Banco, contrato: Contrato) -> tuple[list[dict], int]:
+    """Devolve as linhas antigas que voltaram ao total com a visão nova, e quantas saíram dele."""
     nome = tabela(contrato.contrato)
     numericas = {"inteiro", *DINHEIRO}
     desejadas = {
@@ -203,6 +203,10 @@ def _chave_gravada(banco: Banco, contrato: Contrato) -> list[str] | None:
 
 def _fisicas(contrato: Contrato) -> list[str]:
     return [coluna_fisica(contrato, n) for n in contrato.chave]
+
+
+def _n(numero: int, uma: str, varias: str) -> str:
+    return f"{numero} {uma if numero == 1 else varias}"
 
 
 def _nome(fisica: str) -> str:
@@ -286,7 +290,7 @@ def _conferir_chave(banco: Banco, contrato: Contrato, antiga: list[str]) -> None
     if set(antiga) == set(nova):
         return
     # Até a v1.6 a chave mudava em silêncio e tirava linhas do total. Voltar à chave que elas têm conserta.
-    if nova and _sem_valor(banco, contrato, antiga) and not _sem_valor(banco, contrato, nova):
+    if nova and _sem_valor(banco, contrato, antiga) and _serve_de_chave(banco, contrato, antiga, nova):
         return
     era, agora = (" + ".join(map(_nome, c)) or "nenhuma" for c in (antiga, nova))
     raise ContratoMudou(
@@ -295,15 +299,31 @@ def _conferir_chave(banco: Banco, contrato: Contrato, antiga: list[str]) -> None
     )
 
 
+def _serve_de_chave(banco: Banco, contrato: Contrato, antiga: list[str], nova: list[str]) -> bool:
+    """A chave de antes: a mesma sem as colunas vazias, ou outra que está cheia e nunca se repete em um arquivo."""
+    if _sem_valor(banco, contrato, nova):
+        return False
+    if set(nova) == {c for c in antiga if not _sem_valor(banco, contrato, [c])}:
+        return True
+    colunas = ", ".join(f'"{c}"' for c in nova)
+    return not banco.consultar(
+        f'SELECT 1 AS x FROM "{tabela(contrato.contrato)}" GROUP BY _lote_id, {colunas} HAVING COUNT(*) > 1 LIMIT 1'
+    )
+
+
 def _conferir_tipo(banco: Banco, contrato: Contrato, coluna: str, era: str, agora: str) -> None:
     if era == agora or {era, agora} <= DINHEIRO:
         return
     dados = tabela(contrato.contrato)
     if coluna in banco.colunas(dados) and _contar(banco, dados, f'WHERE "{coluna}" IS NOT NULL'):
+        base = _base(contrato)
+        outra = "Dê outro nome à coluna no contrato e ponha o título do arquivo em apelidos, ou dê"
+        if coluna in (*base["chave"], base["valor"], base["periodo"]):  # estas não podem mudar de nome
+            outra = "Dê"
         raise ContratoMudou(
-            f"A coluna '{coluna}' era do tipo {era} e agora é {agora}. O que já está gravado nela foi lido com o tipo "
-            f"antigo e seria entendido errado. Dê outro nome à coluna no contrato e ponha o título do arquivo em "
-            f"apelidos, ou dê outro nome ao contrato e carregue os arquivos nele. Nada foi gravado."
+            f"A coluna '{_nome(coluna)}' era do tipo {era} e agora é {agora}. O que já está gravado nela foi lido com o "
+            f"tipo antigo e seria entendido errado. {outra} outro nome ao contrato e carregue os arquivos nele. Nada foi "
+            "gravado."
         )
 
 
@@ -328,8 +348,30 @@ def _conferir_papel(banco: Banco, contrato: Contrato, papel: str, antiga: str, n
     if mudam["n"]:
         raise ContratoMudou(
             f"A coluna de {papel} do contrato era '{_nome(antiga)}' e agora é '{_nome(nova)}'. Isso mudaria o {papel} de "
-            f"{mudam['n']} linhas já gravadas, a partir do lote {mudam['lote']}. {_SAIDA}"
+            f"{_n(mudam['n'], 'linha já gravada', 'linhas já gravadas')}, a partir do lote {mudam['lote']}. {_SAIDA}"
         )
+    if papel == "período" and por_mes(contrato) and nova in existentes:
+        _conferir_substituidas(banco, contrato, antiga, nova)
+
+
+def _conferir_substituidas(banco: Banco, contrato: Contrato, antiga: str, nova: str) -> None:
+    """Nas parcelas, o mês diz quem substitui quem: com outra coluna, uma linha já trocada poderia voltar."""
+    dados, atual = tabela(contrato.contrato), visao(contrato.contrato)
+    chave = ", ".join(f'"{c}"' for c in _fisicas(contrato))
+    igual = " AND ".join(f'u."{c}" = d."{c}"' for c in _fisicas(contrato))
+    valeriam = (
+        f'SELECT d._lote_id, d._linha FROM "{dados}" d JOIN (SELECT {chave}, {mes_na_tabela(contrato, "x")} AS _mes, '
+        f'MAX(_lote_id) AS ultimo FROM "{dados}" x GROUP BY {chave}, {mes_na_tabela(contrato, "x")}) u ON {igual} '
+        f"AND u._mes = {mes_na_tabela(contrato, 'd')} AND u.ultimo = d._lote_id WHERE NOT EXISTS (SELECT 1 FROM ausencia a "
+        "WHERE a.lote_origem = d._lote_id AND a.linha = d._linha AND a.retirada = 1)"
+    )
+    valem = f'SELECT _lote_id, _linha FROM "{atual}"'
+    for a, b in ((valeriam, valem), (valem, valeriam)):
+        if banco.consultar(f"SELECT * FROM ({a} EXCEPT {b}) x LIMIT 1"):
+            raise ContratoMudou(
+                f"A coluna de período do contrato era '{antiga}' e agora é '{nova}'. Com ela, linhas que um envio mais "
+                f"novo já trocou voltariam ao total, ou o contrário. {_SAIDA}"
+            )
 
 
 def _conferir_repeticao(banco: Banco, contrato: Contrato) -> None:
@@ -389,8 +431,52 @@ def _conferir_sem_base(banco: Banco, contrato: Contrato, nova: dict) -> None:
                 f"está gravado mudaria. {_SAIDA}"
             )
 
+    if _lotes_que_nao_batem(banco, contrato, nova["periodo"], nova["valor"]):
+        datas = [n for n, c in contrato.colunas.items() if c.tipo == "data" and n in existentes]
+        valores = [c for c in existentes if c.endswith("_centavos")]
+        for periodo in datas if tinha["período"] else [None]:
+            for coluna in valores if tinha["valor"] else [None]:
+                if not _lotes_que_nao_batem(banco, contrato, periodo, coluna):
+                    era = " e ".join(f"'{_nome(c)}'" for c in (periodo, coluna) if c)
+                    raise ContratoMudou(
+                        f"Todos os lotes gravados batem com {era} como período e valor, e não com o que o contrato declara "
+                        f"agora. O total do que já está gravado mudaria. {_SAIDA}"
+                    )
 
-def _preparar_visao(banco: Banco, contrato: Contrato) -> int:
+
+def _lotes_que_nao_batem(
+    banco: Banco, contrato: Contrato, periodo: str | None, valor: str | None
+) -> list[int]:
+    """Lotes cujo registro, feito na carga, não sai igual com estas colunas."""
+    dados = tabela(contrato.contrato)
+    existentes = banco.colunas(dados)
+    registro: dict[int, dict[tuple, int]] = {}
+    for x in banco.consultar(
+        "SELECT r.lote_id, r.periodo, r.metrica, r.valor FROM registro_lote r JOIN lote l ON l.id = r.lote_id "
+        "WHERE l.contrato = ? AND r.grupo = ''",
+        (contrato.contrato,),
+    ):
+        registro.setdefault(x["lote_id"], {})[x["periodo"], x["metrica"]] = int(x["valor"])
+    mes = f"COALESCE(substr(\"{periodo}\", 1, 7), '')" if periodo in existentes else "''"
+    soma = f'SUM(COALESCE("{valor}", 0))' if valor in existentes else "0"
+    agora: dict[int, dict[tuple, int]] = {}
+    for x in banco.consultar(
+        f'SELECT _lote_id, {mes} AS periodo, COUNT(*) AS n, {soma} AS soma FROM "{dados}" GROUP BY 1, 2'
+    ):
+        for metrica, numero in (("linhas", x["n"]), ("soma_centavos", int(x["soma"]))):
+            deste = agora.setdefault(x["_lote_id"], {})
+            deste[x["periodo"], metrica] = numero
+            deste["*", metrica] = deste.get(("*", metrica), 0) + numero
+    ruins = []
+    for lote, antes in registro.items():
+        sem_mes = not any(p for p, _ in antes)  # gravado quando o contrato ainda não tinha período
+        tem = agora.get(lote, {})
+        if any(tem.get(("*" if sem_mes else p, m), 0) != n for (p, m), n in antes.items()):
+            ruins.append(lote)
+    return sorted(ruins)
+
+
+def _preparar_visao(banco: Banco, contrato: Contrato) -> tuple[list[dict], int]:
     """`atual_<contrato>`: para cada chave, a versão do lote mais recente. É o que o Power BI lê."""
     dados, nome = tabela(contrato.contrato), visao(contrato.contrato)
     colunas = {"_lote_id": "d._lote_id", "_linha": "d._linha"}
@@ -426,44 +512,97 @@ def _preparar_visao(banco: Banco, contrato: Contrato) -> int:
     anterior = banco.consultar("SELECT definicao FROM visao WHERE nome = ?", (nome,))
     _indexar(banco, contrato, chave)
     if anterior and anterior[0]["definicao"] == definicao:
-        return 0
-    antes = _contar(banco, nome) if anterior else None
+        return [], 0
     banco.trocar_visao(nome, definicao)
     banco.executar("DELETE FROM visao WHERE nome = ?", (nome,))
     banco.executar("INSERT INTO visao (nome, definicao) VALUES (?, ?)", (nome, definicao))
-    return 0 if antes is None else _contar(banco, nome) - antes
+    if not anterior:
+        return [], 0
+    valem = f'SELECT _lote_id, _linha FROM "{nome}"'
+    # Até a v1.6 a visão não tinha o número da linha. O que muda é só a lista de colunas: o resto diz quais linhas valiam.
+    velha = anterior[0]["definicao"]
+    valiam = "SELECT d._lote_id, d._linha" + velha[velha.index(f' FROM "{dados}" d') :]
+    voltaram = banco.consultar(f"{valem} EXCEPT {valiam} ORDER BY 1, 2")
+    sairam = banco.consultar(f"SELECT COUNT(*) AS n FROM ({valiam} EXCEPT {valem}) x")[0]["n"]
+    return voltaram, sairam
 
 
 def _contar(banco: Banco, origem: str, filtro: str = "") -> int:
     return banco.consultar(f'SELECT COUNT(*) AS n FROM "{origem}" {filtro}')[0]["n"]
 
 
-def _avisar_quem_opera(banco: Banco, contrato: Contrato, lote_id: int, de_volta: int) -> None:
+def _avisar_quem_opera(
+    banco: Banco, contrato: Contrato, lote_id: int, voltaram: list[dict], sairam: int
+) -> None:
     avisos = []
-    if de_volta > 0:
+    if voltaram:
+        quais = ", ".join(_onde_esta(banco, contrato, x) for x in voltaram[:5])
+        resto = f" e mais {len(voltaram) - 5}" if len(voltaram) > 5 else ""
         avisos.append(
             (
                 LINHAS_DE_VOLTA,
-                f"{de_volta} linhas de envios antigos voltaram ao total: a regra anterior as tirava dele por engano. "
-                "Confira os totais dos meses antigos.",
+                f"{_n(len(voltaram), 'linha de envio antigo voltou', 'linhas de envios antigos voltaram')} ao total, porque "
+                f"a regra anterior não {'a' if len(voltaram) == 1 else 'as'} contava: {quais}{resto}. Confira os totais "
+                "desses meses.",
             )
         )
-    # Só na primeira carga depois de atualizar: até a v1.6 dava para trocar a chave com dados gravados.
-    if contrato.chave and _base_gravada(banco, contrato) is None:
-        vazias = [c for c in _fisicas(contrato) if _sem_valor(banco, contrato, [c])]
+    if sairam:
+        texto = _n(sairam, "linha antiga saiu", "linhas antigas saíram")
+        avisos.append(
+            (LINHAS_FORA, f"{texto} do total com a regra nova. Confira os totais dos meses antigos.")
+        )
+    # Só na primeira carga depois de atualizar um banco até a v1.7.
+    if _base_gravada(banco, contrato) is None:
+        base = _base(contrato)
+        vazias = [c for c in base["chave"] if _sem_valor(banco, contrato, [c])]
         if vazias:
             avisos.append(
                 (
                     LINHAS_FORA,
-                    f"{_sem_valor(banco, contrato, vazias)} linhas antigas estão fora do total, porque não têm "
-                    f"{' nem '.join(vazias)}, que entrou na chave depois delas. Para elas voltarem, tire essa coluna "
-                    "da chave do contrato e carregue de novo.",
+                    f"{_n(_fora_da_visao(banco, contrato, vazias), 'linha antiga está', 'linhas antigas estão')} fora do "
+                    f"total: falta {' e '.join(map(_nome, vazias))}, que entrou na chave depois. Para voltar ao total, tire "
+                    "essa coluna da chave do contrato e carregue de novo.",
+                )
+            )
+        if outros := [
+            x for x in _lotes_que_nao_batem(banco, contrato, base["periodo"], base["valor"]) if x != lote_id
+        ]:
+            avisos.append(
+                (
+                    LINHAS_FORA,
+                    f"{'O lote' if len(outros) == 1 else 'Os lotes'} {', '.join(map(str, outros[:10]))}"
+                    f"{' e outros' if len(outros) > 10 else ''} {'foi gravado' if len(outros) == 1 else 'foram gravados'} com "
+                    "outra coluna de valor ou de período. Os totais desses meses podem não ser os da época.",
                 )
             )
     banco.varios(
         "INSERT INTO aviso (lote_id, linha, coluna, regra, valor, mensagem) VALUES (?, NULL, '', ?, '', ?)",
         [(lote_id, regra, mensagem) for regra, mensagem in avisos],
     )
+
+
+def _onde_esta(banco: Banco, contrato: Contrato, linha: dict) -> str:
+    colunas = ", ".join(f'"{c}"' for c in _fisicas(contrato)) or "_linha"
+    mes = mes_na_tabela(contrato, "d") if contrato.periodo else "''"
+    x = banco.consultar(
+        f'SELECT {colunas}, {mes} AS _mes FROM "{tabela(contrato.contrato)}" d WHERE _lote_id = ? AND _linha = ?',
+        (linha["_lote_id"], linha["_linha"]),
+    )[0]
+    rotulo = rotulo_chave(contrato, [x[c] for c in _fisicas(contrato)]) or f"linha {linha['_linha']}"
+    return f"{rotulo}{' em ' + x['_mes'] if x['_mes'] else ''} (lote {linha['_lote_id']})"
+
+
+def _fora_da_visao(banco: Banco, contrato: Contrato, vazias: list[str]) -> int:
+    """Chaves que só existem sem as colunas novas. Versões antigas da mesma linha contam uma vez."""
+    dados = tabela(contrato.contrato)
+    cheias = ", ".join(f'"{c}"' for c in _fisicas(contrato) if c not in vazias)
+    if not cheias:
+        return _sem_valor(banco, contrato, vazias)
+    completa = " AND ".join(f'"{c}" IS NOT NULL' for c in vazias)
+    return banco.consultar(
+        f'SELECT COUNT(*) AS n FROM (SELECT {cheias} FROM "{dados}" GROUP BY {cheias} '
+        f"HAVING MAX(CASE WHEN {completa} THEN 1 ELSE 0 END) = 0) x"
+    )[0]["n"]
 
 
 def _indexar(banco: Banco, contrato: Contrato, chave: list[str]) -> None:

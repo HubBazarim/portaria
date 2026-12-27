@@ -51,8 +51,8 @@ ALERTA: 2026-10 estava fechado e mudou. Total: R$ 1.154.488,66 -> R$ 1.154.365,2
 Mês aberto não gera alerta. Para ver acontecer: `load samples/limpo.csv`, `fechar vendas 2026-10` e
 `load samples/reenvio_alterado.csv`, sempre com `-c vendas` no `load`.
 
-> Os exemplos desta seção partem de um banco vazio. Para não misturar com o seu, use outro arquivo só na janela atual do
-> PowerShell: `$env:PORTARIA_DB = "data\teste.db"`.
+> Cada exemplo desta seção parte de um banco vazio, e os números de lote contam a partir dele. Use um arquivo novo para
+> cada um, só na janela atual do PowerShell: `$env:PORTARIA_DB = "data\teste1.db"`, depois `teste2.db`, e assim por diante.
 
 ### A venda que some no reenvio
 
@@ -63,13 +63,15 @@ FALTOU em 2026-10: 3 linhas que vieram antes não estão neste arquivo (R$ 20.60
 ```
 
 `portaria ausentes 2 --retirar` tira do total todas as que faltaram no lote 2 (com `--periodo`, só as de um mês).
-`--devolver` diz que não foram canceladas: elas ficam no total, e a pergunta não volta no próximo envio. Para ver acontecer, carregue `samples/limpo.csv` e
-depois `samples/reenvio_com_falta.csv`.
+`--devolver` diz que não foram canceladas: elas ficam no total, e a pergunta não volta no próximo envio. Uma decisão nova
+não mexe no que já foi decidido enquanto houver linha esperando resposta. Para ver acontecer, carregue `samples/limpo.csv`
+e depois `samples/reenvio_com_falta.csv`.
 
 Há contratos em que a chave se repete, como um recibo pago em duas parcelas. Neles não dá para saber qual parcela
 faltou, então o envio novo troca o conjunto: todas as linhas daquele recibo **no mês que veio**. Se vierem menos linhas, a
 diferença sai do total, e a Portaria avisa com o antes e o depois. Os outros meses não são tocados
-(`samples/comissoes_sem_parcela.csv`, depois de `samples/comissoes.xlsx`).
+(`samples/comissoes_sem_parcela.csv`, depois de `samples/comissoes.xlsx`). Se o recibo aparece em outro mês, a Portaria
+pergunta se a data foi corrigida ou se são duas parcelas.
 
 ### Por que os dois totais não batem (v1.2)
 

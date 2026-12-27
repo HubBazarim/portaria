@@ -63,7 +63,8 @@ para quando há exclusões demais. Na nota fiscal eletrônica, cancelar é um
 **O argumento contra.** Se ninguém ler o aviso, uma venda cancelada continua inflando o total. Aceito esse risco porque
 o oposto é pior: um arquivo pela metade apagaria vendas reais sem ninguém notar.
 
-**Detalhes.** Mês que não veio não é tocado. Venda que mudou de mês ou está em quarentena não conta como falta. Venda
+**Detalhes.** Mês que não veio não é tocado. Venda que mudou de mês ou está em quarentena não conta como falta
+(para parcelas, veja abaixo). Venda
 retirada que volta em outro arquivo vale de novo. Em mês fechado, retirar gera o alerta do Cartório. Quem recebe
 arquivos só com novidades usa `politica: { linha_ausente: ignorar }`. Não há retirada automática. Contrato sem chave
 não tem como comparar: a visão mostra a soma de todos os lotes. Venda que faltou e voltou em um envio mais novo não
@@ -72,11 +73,20 @@ espera mais decisão.
 **Responder que não foi cancelada** (v1.8). Antes só dava para retirar, e a pergunta ficava aberta para sempre. Agora
 "manter no total" encerra a pergunta, inclusive nos próximos envios em que a linha continue faltando.
 
+**Uma decisão não desfaz a outra** (v1.9). Se há linha esperando resposta, "tirar" e "manter" valem só para ela. Na v1.8,
+tirar uma venda cancelada levava junto a que alguém tinha mandado manter. Sem nenhuma esperando, "tirar" vale para as
+mantidas e "devolver" traz as retiradas.
+
 **Chave que se repete** (`chave_repetida: avisar`). Aqui não há como manter a linha que faltou: sem identidade própria,
 não dá para saber qual das parcelas sumiu. O envio novo troca todas as linhas da chave **no mês que veio**, e quando vêm
 menos do que antes a Portaria avisa, com quantidade e valor de antes e de agora. Até a v1.7 a troca olhava só a chave: a
 parcela de novembro apagava a de outubro, sem aviso. Na primeira carga depois de atualizar, as linhas que tinham sumido
-voltam, e a Portaria diz quantas são. Se uma parcela muda de mês, a do mês antigo só é perguntada quando esse mês vem.
+voltam, e a Portaria diz quantas são e mostra as cinco primeiras, com o mês e o lote.
+
+**Parcela que aparece em outro mês** (v1.9). O recibo estava em novembro e agora veio em outubro: a data foi corrigida ou
+são duas parcelas? A Portaria pergunta quando o envio antigo já trazia o mês novo e, nele, não tinha esse recibo. Até a
+resposta, contam os dois meses. Parcela comum, um arquivo por mês, não gera pergunta. O que escapa: se o envio antigo não
+trazia o mês novo, a data corrigida parece uma parcela nova, e a linha antiga só é perguntada quando o mês dela vier.
 
 **Processar de novo um arquivo que já entrou.** O mesmo arquivo não entra duas vezes, com duas exceções em que a recusa
 esconderia algo: um envio mais novo passou por cima dele, ou o contrato mudou de versão. A Portaria avisa, e só
@@ -168,8 +178,16 @@ A recusa sai com o código 3, antes de validar o arquivo, e nada é gravado.
 **O que continua recusado de propósito.** Reenviar tudo com uma coluna `liquido` diferente e só então torná-la o valor. O
 total dos meses antigos passaria do bruto para o líquido, e é isso que a regra impede.
 
-**Bancos antigos.** Sem `base_total`, vale a regra que explica os números do último lote: o contrato que funcionava ontem
-continua funcionando. Se a chave foi trocada até a v1.6 e deixou linhas de fora, a Portaria avisa e aceita a volta.
+Em contrato de parcelas, trocar a coluna de período também é recusado se uma linha já substituída voltaria ao total.
+
+**Bancos antigos.** Sem `base_total`, a regra é deduzida dos números que cada lote registrou. A carga é recusada se todos
+os lotes batem com outra coluna de valor ou de período. Se só parte deles não bate, porque a coluna já tinha mudado antes,
+a Portaria aceita e diz quais lotes são. Se a chave foi trocada até a v1.6 e deixou linhas de fora, ela avisa e aceita a
+volta à chave de antes, não a qualquer outra.
+
+**Exceção: texto que virou data até a v1.7.** Esse contrato funcionava ontem e passa a ser recusado, porque a coluna tem
+datas em dois formatos. Voltar a coluna para texto destrava a carga, mas os dois formatos continuam lá. O conserto de
+verdade é outro nome de contrato, com os arquivos carregados de novo.
 
 **Por que recusar, e não perguntar.** Aceitar exigiria reprocessar os arquivos antigos com a regra nova, e a Portaria não
 guarda os arquivos. Outro nome de contrato deixa os dois totais inteiros, lado a lado. Quando só o título mudou no

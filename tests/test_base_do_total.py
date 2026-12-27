@@ -1,14 +1,18 @@
 """Chave, valor e período definem o total. Mudá-los com dados já gravados não pode mexer nele em silêncio."""
 
+from pathlib import Path
+
 import pytest
 
 from portaria.core.banco import Banco, ErroBanco
 from portaria.core.carga import ContratoMudou, historico
+from portaria.core.contrato import ler_texto
 from portaria.core.validacao import validar_conteudo
 from portaria.servico import receber
 from tests.test_carga import CABECALHO, linha
 from tests.test_contrato_mudou import VENDAS, variante
 
+RAIZ = Path(__file__).parent.parent
 CNPJ = "12ABC34501DE35"
 LOJA = ("  vendedor:   {", "  loja: { tipo: texto }\n  vendedor:   {")
 LOJA_NA_CHAVE = (LOJA[0], LOJA[1].replace("texto }", "texto, obrigatorio: true }"))
@@ -284,9 +288,8 @@ def test_tipo_da_chave_que_vira_texto_e_recusado(banco, enviar):
         )
 
 
-def test_chave_trocada_ate_a_v16_avisa_e_pode_voltar(banco, enviar):
-    enviar(CABECALHO + linha("1") + linha("2"))
-    contrato, arquivo, _ = MUDANCAS["coluna nova na chave"]
+def como_se_a_chave_tivesse_mudado(banco):
+    """Até a v1.6 dava para pôr a loja na chave com dados gravados."""
     dados = "dados_vendas_mensais"
     banco.executar(f'ALTER TABLE "{dados}" ADD COLUMN loja TEXT')
     por = '"pedido_id", "item", "loja"'
@@ -298,6 +301,12 @@ def test_chave_trocada_ate_a_v16_avisa_e_pode_voltar(banco, enviar):
     banco.executar(f'CREATE VIEW "atual_vendas_mensais" AS {antiga}')
     banco.executar("UPDATE visao SET definicao = ?", (antiga,))
     banco.executar("DELETE FROM base_total")
+
+
+def test_chave_trocada_ate_a_v16_avisa_e_pode_voltar(banco, enviar):
+    enviar(CABECALHO + linha("1") + linha("2"))
+    contrato, arquivo, _ = MUDANCAS["coluna nova na chave"]
+    como_se_a_chave_tivesse_mudado(banco)
     d = enviar(arquivo, contrato).devolutiva
     assert "2 linhas antigas estão fora do total" in d.internos[0]["mensagem"]
     assert total(banco) == (1, 1000)
@@ -341,3 +350,65 @@ def test_visao_recriada_devolve_acesso_por_coluna_repasse_e_comentario(pg, envia
         "nota": "total 'certo' 100%",
         "nota_coluna": "em reais?",
     }
+
+
+# --- achados da conferência da v1.8 ---
+
+
+def test_banco_antigo_recusa_a_coluna_que_so_o_ultimo_lote_aceita(banco, enviar):
+    """Novembro tem os dois valores iguais, então não prova nada. Outubro prova que a regra era 'valor'."""
+    enviar(CAB_DUAS + dupla("1", "100,00", "90,00"), variante(DUAS))
+    enviar(CAB_DUAS + dupla("2", "10,00", "10,00"), variante(DUAS))
+    banco.executar("DELETE FROM base_total")
+    with pytest.raises(ContratoMudou, match="Todos os lotes gravados batem com 'data_venda' e 'valor'"):
+        enviar(CAB_DUAS + dupla("3"), variante(DUAS, ("valor: valor", "valor: liquido")))
+    enviar(CAB_DUAS + dupla("3"), variante(DUAS))
+    assert total(banco) == (3, 12000)
+
+
+def test_reparo_da_chave_nao_aceita_qualquer_coluna_cheia(banco, enviar):
+    enviar(CABECALHO + linha("1") + linha("2"))
+    como_se_a_chave_tivesse_mudado(banco)
+    with pytest.raises(ContratoMudou, match="A chave do contrato mudou"):
+        enviar(
+            CABECALHO + linha("5", "77,00"),
+            variante(("chave: [pedido_id, item]", "chave: [valor]"), SEM_CORTINA),
+        )
+
+
+def test_linha_antiga_fora_do_total_conta_uma_vez_por_venda(banco, enviar):
+    enviar(CABECALHO + linha("1") + linha("2"))
+    enviar(CABECALHO + linha("1", "11,00") + linha("2"))
+    como_se_a_chave_tivesse_mudado(banco)
+    contrato, arquivo, _ = MUDANCAS["coluna nova na chave"]
+    d = enviar(arquivo, contrato).devolutiva
+    assert "2 linhas antigas estão fora do total" in d.internos[0]["mensagem"]
+
+
+def test_saida_sugerida_para_o_tipo_da_chave_e_so_outro_contrato(banco, enviar):
+    enviar(CABECALHO + linha("1"))
+    with pytest.raises(ContratoMudou) as erro:
+        enviar(
+            CABECALHO + linha("2"),
+            variante(("pedido_id:  { tipo: texto,", "pedido_id: { tipo: inteiro,"), SEM_CORTINA),
+        )
+    assert "Dê outro nome ao contrato" in str(erro.value) and "à coluna" not in str(erro.value)
+
+
+def test_periodo_novo_nao_traz_de_volta_parcela_ja_trocada(banco, enviar):
+    texto = (RAIZ / "contracts/comissoes.yaml").read_text(encoding="utf-8")
+    texto = texto.replace(
+        "  centro:     { tipo: texto }",
+        '  centro:     { tipo: texto }\n  vence: { tipo: data, formato: "DD/MM/AAAA" }',
+    )
+    assert "vence" in texto
+    antes, depois = ler_texto(texto), ler_texto(texto.replace("coluna: pago_em", "coluna: vence"))
+    cab = "recibo;cpf;pago_em;comissao;situacao;observacao;centro;vence\n"
+
+    def parcela(recibo, valor, pago, vence):
+        return f"{recibo};111.444.777-35;{pago};{valor};paga;;;{vence}\n"
+
+    enviar(cab + parcela("R1", "1.000,00", "05/10/2026", "05/11/2026"), antes)
+    enviar(cab + parcela("R1", "900,00", "05/10/2026", "05/10/2026"), antes)
+    with pytest.raises(ContratoMudou, match="já trocou voltariam ao total"):
+        enviar(cab + parcela("R5", "1,00", "05/12/2026", "05/12/2026"), depois)

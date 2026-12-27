@@ -86,8 +86,8 @@ class Falta:
             (self.voltaram, "já voltou em outro envio", "já voltaram em outro envio"),
             (
                 self.abertas,
-                "continua no total até alguém confirmar o cancelamento",
-                "continuam no total até alguém confirmar o cancelamento",
+                "continua no total até alguém decidir",
+                "continuam no total até alguém decidir",
             ),
         ):
             if n == self.faltaram:
@@ -99,7 +99,12 @@ class Falta:
 
     @property
     def parcial(self) -> bool:
-        return self.faltaram > self.vieram
+        return 0 < self.vieram < self.faltaram
+
+    @property
+    def mudaram_de_mes(self) -> list[dict]:
+        """A mesma chave veio agora em outro mês: data corrigida, ou outra parcela."""
+        return [x for x in self.linhas if x["veio_em"]]
 
 
 @dataclass
@@ -169,6 +174,11 @@ class Devolutiva:
     def perguntas(self) -> list[str]:
         """O que quem enviou precisa responder. Cada item se explica sozinho e diz o que vale até a resposta."""
         saida = []
+        decididas = {
+            x["periodo"]
+            for x in self.ausentes
+            if x["retirada"] or (x["decidido_em"] and x["decidido_em"] >= self.recebido_em)
+        }
         for periodo, grupos in self.fechados.items():
             if total := next((g for g in grupos if not g["grupo"]), None):
                 partes = [
@@ -177,7 +187,8 @@ class Devolutiva:
                     if a
                 ]
                 saida.append(
-                    f"{_maiuscula(mes_por_extenso(periodo))} já estava fechado. Com este arquivo, {' e '.join(partes)}. "
+                    f"{_maiuscula(mes_por_extenso(periodo))} já estava fechado. Com este arquivo"
+                    f"{' e a decisão sobre as linhas que faltaram' if periodo in decididas else ''}, {' e '.join(partes)}. "
                     "Já está valendo assim. Essa mudança era esperada?"
                 )
         for periodo, grupos in self.divisoes_alteradas.items():
@@ -188,7 +199,7 @@ class Devolutiva:
                 f"{_maiuscula(mes_por_extenso(periodo))} já estava fechado. O total é o mesmo, mas a divisão mudou: "
                 f"{'; '.join(partes)}{'; e outros' if len(grupos) > 6 else ''}. Essa mudança era esperada?"
             )
-        saida += [_pergunta_da_falta(f, self.chave) for f in self.abertas]
+        saida += [p for f in self.abertas for p in _perguntas_da_falta(f, self.chave)]
         saida += [
             f"{_plano(o['mensagem'])} Se faltou linha, reenvie o arquivo completo. Se está certo assim, confirme."
             for o in self.encolheram
@@ -264,7 +275,7 @@ def do_banco(banco: Banco, lote_id: int) -> Devolutiva | None:
             (lote_id,),
         ),
         ausentes=banco.consultar(
-            "SELECT periodo, chave, valor, retirada, voltou_em, decidido_em FROM ausencia WHERE lote_id = ? "
+            "SELECT periodo, chave, valor, retirada, voltou_em, decidido_em, veio_em FROM ausencia WHERE lote_id = ? "
             "ORDER BY periodo, lote_origem, linha",
             (lote_id,),
         ),
@@ -360,35 +371,55 @@ def falta_em_texto(f: Falta) -> str:
     )
     if f.parcial and f.abertas:
         frase += f" Parece que o arquivo veio incompleto: trouxe {milhar(f.vieram)}."
+    if f.mudaram_de_mes and f.abertas:
+        frase += f" {_mudou_de_mes(f.mudaram_de_mes)}."
     return f"{frase} {f.situacao}"
+
+
+def _mudou_de_mes(linhas: list[dict]) -> str:
+    quais = [f"{_plano(x['chave'])} agora veio em {mes_por_extenso(x['veio_em'])}" for x in linhas[:5]]
+    return "; ".join(quais) + ("; e outras" if len(linhas) > 5 else "")
 
 
 def _maiuscula(frase: str) -> str:
     return frase[:1].upper() + frase[1:]
 
 
-def _pergunta_da_falta(f: Falta, chave: str) -> str:
+def _perguntas_da_falta(f: Falta, chave: str) -> list[str]:
     """Só o que ainda espera resposta. O que já voltou, ou já foi decidido, não é problema de quem enviou."""
-    linhas, uma = f._abertas, f.abertas == 1
-    quais = ", ".join(_plano(x["chave"]) for x in linhas[:10])
-    quais += f" e mais {milhar(len(linhas) - 10)}" if len(linhas) > 10 else ""
-    valor = f", no valor de {reais(f.valor_aberto)}" if f.valor_aberto is not None else ""
-    frase = (
-        (f"{_maiuscula(mes_por_extenso(f.periodo))}: " if f.periodo else "")
-        + (
-            "1 linha que veio antes não está"
-            if uma
-            else f"{milhar(len(linhas))} linhas que vieram antes não estão"
+    saida = []
+    mes = f"{_maiuscula(mes_por_extenso(f.periodo))}: " if f.periodo else ""
+    nome = f" ({chave})" if chave else ""
+
+    def resumo(linhas: list[dict]) -> tuple[str, str]:
+        quais = ", ".join(_plano(x["chave"]) for x in linhas[:10])
+        quais += f" e mais {milhar(len(linhas) - 10)}" if len(linhas) > 10 else ""
+        valores = [x["valor"] for x in linhas if x["valor"] is not None]
+        return quais, f", no valor de {reais(sum(valores))}" if valores else ""
+
+    if linhas := [x for x in f._abertas if not x["veio_em"]]:
+        uma, (quais, valor) = len(linhas) == 1, resumo(linhas)
+        n = quantas(len(linhas), "linha que veio antes não está", "linhas que vieram antes não estão")
+        incompleto = f"Faltou mais do que veio ({milhar(f.vieram)}): confira se este é o arquivo certo. "
+        saida.append(
+            f"{mes}{n} neste arquivo{valor}{nome}: {quais}. {incompleto if f.parcial else ''}"
+            + (
+                "Ela foi cancelada ou faltou por engano? Até a sua resposta, ela continua no total."
+                if uma
+                else "Elas foram canceladas ou faltaram por engano? Até a sua resposta, elas continuam no total."
+            )
         )
-        + f" neste arquivo{valor}{f' ({chave})' if chave else ''}: {quais}. "
-    )
-    if f.parcial:
-        frase += f"Faltou mais do que veio ({milhar(f.vieram)}): confira se este é o arquivo certo. "
-    return frase + (
-        "Ela foi cancelada ou faltou por engano? Até a sua resposta, ela continua no total."
-        if uma
-        else "Elas foram canceladas ou faltaram por engano? Até a sua resposta, elas continuam no total."
-    )
+    if linhas := [x for x in f._abertas if x["veio_em"]]:
+        n = quantas(
+            len(linhas),
+            "linha que veio antes neste mês agora veio",
+            "linhas que vieram antes neste mês agora vieram",
+        )
+        saida.append(
+            f"{mes}{n} em outro mês{resumo(linhas)[1]}{nome}: {_mudou_de_mes(linhas)}. A data foi corrigida ou são duas "
+            "parcelas? Até a sua resposta, contam os dois meses."
+        )
+    return saida
 
 
 def quantas(numero: int, uma: str, varias: str) -> str:

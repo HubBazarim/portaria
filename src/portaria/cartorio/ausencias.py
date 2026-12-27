@@ -6,6 +6,7 @@ from portaria.cartorio.registro import Vigia, expressao_mes
 from portaria.chaves.unificacao import publicar
 from portaria.core.banco import Banco
 from portaria.core.carga import (
+    LINHAS_DE_VOLTA,
     coluna_fisica,
     conferir_contrato,
     mes_na_tabela,
@@ -53,18 +54,63 @@ def anotar(banco: Banco, contrato: Contrato, lote_id: int, resultado: Resultado)
             (contrato.contrato,),
         )
     }
+    mudaram = (
+        _mudaram_de_mes(banco, contrato, lote_id, valor, len(contrato.chave)) if por_mes(contrato) else {}
+    )
+    ja = {(x["_lote_id"], x["_linha"]) for x in linhas}
     faltam = []
-    for x in linhas:
+    for x in [*linhas, *(x for origem, x in mudaram.items() if origem not in ja)]:
         partes = tuple(str(x[f"k{i}"]) for i in range(len(contrato.chave)))
-        if partes not in resultado.chaves_retidas:  # a linha veio, só está em quarentena
-            rotulo = rotulo_chave(contrato, partes)
+        if not _retidas(contrato, resultado, partes, x["periodo"]):  # se veio com erro, só está em quarentena
             origem = (x["_lote_id"], x["_linha"])
-            faltam.append((lote_id, *origem, x["periodo"], rotulo, x["valor"], mantidas.get(origem)))
+            agora = mudaram[origem]["agora"] if origem in mudaram else None
+            rotulo = rotulo_chave(contrato, partes)
+            faltam.append((lote_id, *origem, x["periodo"], rotulo, x["valor"], mantidas.get(origem), agora))
     banco.varios(
-        "INSERT INTO ausencia (lote_id, lote_origem, linha, periodo, chave, valor, decidido_em, retirada) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, 0)",
+        "INSERT INTO ausencia (lote_id, lote_origem, linha, periodo, chave, valor, decidido_em, veio_em, retirada) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)",
         faltam,
     )
+
+
+def _retidas(contrato: Contrato, resultado: Resultado, partes: tuple, mes: str) -> int:
+    """Quantas linhas em quarentena podem ser esta. Nas parcelas, só as do mesmo mês ou com a data ilegível."""
+    if not por_mes(contrato):
+        return resultado.chaves_retidas[partes]
+    return resultado.meses_retidos[partes, mes] + resultado.meses_retidos[partes, None]
+
+
+def _mudaram_de_mes(banco: Banco, contrato: Contrato, lote_id: int, valor: str, n: int) -> dict[tuple, dict]:
+    """Parcela que estava em um mês e agora veio em outro: data corrigida ou segunda parcela? Só uma pessoa sabe.
+
+    Parcela comum não cai aqui: só conta se o envio antigo já trazia o mês novo e, nele, não tinha esta chave.
+    """
+    dados = tabela(contrato.contrato)
+    colunas = [f'"{coluna_fisica(contrato, c)}"' for c in contrato.chave]
+    chave = ", ".join(f"v.{c} AS k{i}" for i, c in enumerate(colunas))
+    antes, depois = mes_na_tabela(contrato, "v"), mes_na_tabela(contrato, "n")
+
+    def mesma(a: str, b: str) -> str:
+        return " AND ".join(f"{a}.{c} = {b}.{c}" for c in colunas)
+
+    # Ao abrir um banco até a v1.7, a correção pode ter sido em qualquer envio: lá ela tirava a linha antiga do total.
+    voltaram = banco.consultar(
+        "SELECT 1 AS x FROM aviso WHERE lote_id = ? AND regra = ? LIMIT 1", (lote_id, LINHAS_DE_VOLTA)
+    )
+    quais = "n._lote_id > v._lote_id AND n._lote_id <= ?" if voltaram else "n._lote_id = ?"
+    linhas = banco.consultar(
+        f"SELECT DISTINCT v._lote_id, v._linha, {antes} AS periodo, "
+        f"{f'v.{valor}' if valor != 'NULL' else 'CAST(NULL AS BIGINT)'} AS valor, {chave}, {depois} AS agora "
+        f'FROM "{visao(contrato.contrato)}" a JOIN "{dados}" v ON v._lote_id = a._lote_id AND v._linha = a._linha '
+        f'JOIN "{dados}" n ON {mesma("n", "v")} AND {quais} '
+        f"WHERE v._lote_id < ? AND {antes} <> {depois} "
+        "AND EXISTS (SELECT 1 FROM registro_lote r WHERE r.lote_id = v._lote_id AND r.grupo = '' "
+        f"AND r.metrica = 'linhas' AND r.periodo = {depois}) "
+        f'AND NOT EXISTS (SELECT 1 FROM "{dados}" o WHERE o._lote_id = v._lote_id AND {mesma("o", "v")} '
+        f"AND {mes_na_tabela(contrato, 'o')} = {depois}) ORDER BY v._lote_id, v._linha",
+        (lote_id, lote_id),
+    )
+    return {(x["_lote_id"], x["_linha"]): x for x in linhas}
 
 
 def _iguais(contrato: Contrato, a: str, b: str) -> str:
@@ -140,7 +186,7 @@ def _avisar_menos_linhas(banco: Banco, contrato: Contrato, lote_id: int, resulta
             f"{' + '.join(contrato.chave)} {rotulo}: tinha {milhar(x['n'])} linhas{quando} "
             f"no lote {x['_lote_id']}{antes} e agora veio com "
         )
-        if x["veio"] + resultado.chaves_retidas[partes] >= x["n"]:
+        if x["veio"] + _retidas(contrato, resultado, partes, x["mes"]) >= x["n"]:
             fim = f"{milhar(x['veio'])}{agora}; o resto ficou em quarentena e está fora do total até ser corrigido."
         else:
             fim = f"{milhar(x['veio'])}{agora}. A diferença já saiu do total."
@@ -156,12 +202,15 @@ def decidir(
 ) -> int:
     """Tira do total o que faltou no lote, ou mantém nele. As linhas continuam guardadas. Diz quantas mudaram.
 
-    Manter serve para as duas situações: a linha que ninguém tinha decidido e a que tinha sido retirada.
+    Se há linha esperando resposta, a decisão é só sobre ela: o que alguém já decidiu não muda junto. Sem nenhuma
+    esperando, retirar vale para as mantidas e manter devolve as retiradas.
     """
     filtro, valores = (" AND periodo = ?", (lote_id, periodo)) if periodo is not None else ("", (lote_id,))
     with banco.transacao(contrato.contrato):
         conferir_contrato(banco, contrato)
-        faltas = banco.consultar(f"SELECT voltou_em FROM ausencia WHERE lote_id = ?{filtro}", valores)
+        faltas = banco.consultar(
+            f"SELECT voltou_em, retirada, decidido_em FROM ausencia WHERE lote_id = ?{filtro}", valores
+        )
         onde = f" em {periodo}" if periodo else ""
         if not faltas:
             raise ErroAusencia(f"Nenhuma linha faltou no lote {lote_id}{onde}.")
@@ -172,8 +221,12 @@ def decidir(
         vigia = Vigia(contrato)
         vigia.antes(banco)
         # A decisão é sobre a linha: vale para todo lote em que a mesma linha faltou, e conta uma vez só.
+        if any(x["voltou_em"] is None and not x["retirada"] and x["decidido_em"] is None for x in faltas):
+            quais = "retirada = 0 AND decidido_em IS NULL"
+        else:
+            quais = f"retirada = {int(not retirar)}"
         mudar = (
-            f"{'retirada = 0' if retirar else '(retirada = 1 OR decidido_em IS NULL)'} AND voltou_em IS NULL AND (lote_origem, linha) IN "
+            f"{quais} AND voltou_em IS NULL AND (lote_origem, linha) IN "
             f"(SELECT lote_origem, linha FROM ausencia WHERE lote_id = ?{filtro})"
         )
         mudou = banco.consultar(

@@ -147,3 +147,17 @@ def test_fechamento_refeito_recomeca_a_conta_do_alerta(banco, vendas, enviar):
     decidir(banco, vendas, 2, retirar=False)
     (a,) = [x for x in devolutiva.do_banco(banco, 2).totais_alterados if x["metrica"] == "soma_centavos"]
     assert (a["fechado"], a["antes"], a["depois"]) == (1000, 1000, 8700)
+
+
+def test_alerta_sem_numero_do_fechamento_que_vale_continua_a_conta(banco, vendas, enviar):
+    """Até a v1.7 o alerta não dizia de qual fechamento era. O valor fechado diz."""
+    from portaria.cartorio.ausencias import decidir
+
+    enviar(linha("1"), linha("2", "90,00"))
+    fechar(banco, vendas, "2026-11")
+    fechar(banco, vendas, "2026-11", refazer=True)
+    enviar(linha("1"))
+    decidir(banco, vendas, 2, retirar=True)
+    banco.executar("UPDATE alerta SET fechamento_id = NULL")
+    decidir(banco, vendas, 2, retirar=False)
+    assert devolutiva.do_banco(banco, 2).alertas == []

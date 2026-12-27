@@ -87,7 +87,7 @@ def init(
     destino.write_text(texto, encoding="utf-8", newline="\n")
     typer.echo(
         f"Rascunho criado em {destino}. Revise chave, valor, período e tipos: eles não mudam depois da "
-        f"primeira carga. Para conferir com ele: portaria check {amostra} -c {nome}"
+        f'primeira carga. Para conferir com ele: portaria check "{amostra}" -c {nome}'
     )
 
 
@@ -261,7 +261,11 @@ def ausentes(
         c = servico.contrato_do_lote(banco, lote, config.pasta_contratos())
         if retirar or devolver:
             mudou = ausencias.decidir(banco, c, lote, retirar=retirar, periodo=periodo)
-            typer.echo(f"{mudou} {'retiradas do total' if retirar else 'confirmadas no total'}.")
+            typer.echo(
+                devolutiva.quantas(mudou, "retirada do total.", "retiradas do total.")
+                if retirar
+                else devolutiva.quantas(mudou, "confirmada no total.", "confirmadas no total.")
+            )
         d = devolutiva.do_banco(banco, lote)
     faltas = [f for f in d.faltas if periodo in (None, f.periodo)]
     for f in faltas:

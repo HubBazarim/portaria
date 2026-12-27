@@ -323,10 +323,8 @@ def test_recibo_que_sai_de_um_mes_que_veio_e_perguntado(banco, pagar_em):
     assert [(f.periodo, f.abertas) for f in d.faltas] == [("2026-10", 1)]
 
 
-def test_banco_da_v17_recupera_as_parcelas_que_tinham_sumido(banco, pagar_em):
-    """Até a v1.7 a visão olhava só a chave. Na primeira carga as linhas voltam, e quem opera é avisado."""
-    pagar_em(("R1", "05/10/2026", "1.000,00"))
-    pagar_em(("R1", "05/11/2026", "800,00"))
+def como_na_v17(banco):
+    """A visão olhava só a chave, e não havia a regra guardada."""
     antiga = banco.consultar("SELECT definicao FROM visao")[0]["definicao"]
     mes = "COALESCE(substr({}.\"pago_em\", 1, 7), '')"
     for trecho in (
@@ -340,10 +338,17 @@ def test_banco_da_v17_recupera_as_parcelas_que_tinham_sumido(banco, pagar_em):
     banco.executar(f'CREATE VIEW "atual_comissoes" AS {antiga}')
     banco.executar("UPDATE visao SET definicao = ?", (antiga,))
     banco.executar("DELETE FROM base_total")
+
+
+def test_banco_da_v17_recupera_as_parcelas_que_tinham_sumido(banco, pagar_em):
+    """Até a v1.7 a visão olhava só a chave. Na primeira carga as linhas voltam, e quem opera é avisado."""
+    pagar_em(("R1", "05/10/2026", "1.000,00"))
+    pagar_em(("R1", "05/11/2026", "800,00"))
+    como_na_v17(banco)
     fechar(banco, COMISSOES, "2026-11")
     d = pagar_em(("R9", "05/12/2026", "1,00"))
     assert por_mes(banco) == {"2026-10": 100_000, "2026-11": 80_000, "2026-12": 100}
-    assert "1 linhas de envios antigos voltaram ao total" in d.internos[0]["mensagem"]
+    assert "1 linha de envio antigo voltou ao total" in d.internos[0]["mensagem"]
     assert "voltaram ao total" not in devolutiva.mensagem(d)
 
 
@@ -354,3 +359,75 @@ def test_chave_repetida_em_contrato_sem_periodo(banco, pagar_em):
     d = pagar_em(("R1", "05/10/2026", "1.000,00"), contrato=sem)
     assert "recibo R1: tinha 2 linhas no lote 1 (R$ 1.800,00)" in d.encolheram[0]["mensagem"]
     assert comissao(banco) == 100_000
+
+
+# --- achados da conferência da v1.8 ---
+
+
+def test_tirar_do_total_nao_leva_a_linha_que_alguem_mandou_manter(banco, vendas, enviar):
+    enviar(linha("1"), linha("X", "500,00"), linha("Y", "30,00"))
+    enviar(linha("1", "10,50"), linha("Y", "30,00"))
+    decidir(banco, vendas, 2, retirar=False)  # X não foi cancelada
+    d = enviar(linha("1", "11,00")).devolutiva
+    assert (d.faltas[0].mantidas, d.faltas[0].abertas, d.faltas[0].valor_aberto) == (1, 1, 3000)
+    assert decidir(banco, vendas, 3, retirar=True) == 1
+    assert total(banco) == {"1": 1100, "X": 50000}
+    assert decidir(banco, vendas, 3, retirar=True) == 1  # sem nenhuma esperando, vale para a mantida
+    assert total(banco) == {"1": 1100}
+
+
+def test_manter_nao_devolve_a_linha_que_alguem_mandou_tirar(banco, vendas, enviar):
+    enviar(linha("1"), linha("2"), linha("3"))
+    enviar(linha("1", "11,00"))
+    decidir(banco, vendas, 2, retirar=True)
+    banco.executar("UPDATE ausencia SET retirada = 0, decidido_em = NULL WHERE linha = 3")
+    assert decidir(banco, vendas, 2, retirar=False) == 1
+    assert total(banco) == {"1": 1100, "2": 1000} or total(banco) == {"1": 1100, "3": 1000}
+
+
+def test_parcela_com_o_mes_corrigido_e_perguntada(banco, pagar_em):
+    """A data veio errada e voltou certa. Contar nos dois meses com "tudo certo" esconderia o erro."""
+    pagar_em(("R1", "05/11/2026", "1.000,00"), ("R2", "05/10/2026", "50,00"))
+    d = pagar_em(("R1", "05/10/2026", "1.000,00"), ("R2", "05/10/2026", "50,00"))
+    assert d.titulo == "Arquivo aceito, com ponto a confirmar"
+    (pergunta,) = d.perguntas
+    assert "R1 agora veio em outubro de 2026. A data foi corrigida ou são duas parcelas?" in pergunta
+    pagina = devolutiva.relatorio_html(d)
+    assert (
+        "1 linha deste mês veio agora em outro mês." in pagina and "arquivo parece incompleto" not in pagina
+    )
+    assert decidir(banco, COMISSOES, 2, retirar=True) == 1
+    assert por_mes(banco) == {"2026-10": 105_000}
+
+
+def test_parcela_com_o_mes_corrigido_na_v17_e_perguntada_ao_abrir_o_banco(banco, pagar_em):
+    pagar_em(("R1", "05/11/2026", "1.000,00"), ("R2", "05/10/2026", "50,00"))
+    pagar_em(("R1", "05/10/2026", "1.000,00"), ("R2", "05/10/2026", "50,00"))
+    banco.executar("DELETE FROM ausencia")
+    como_na_v17(banco)
+    d = pagar_em(("R9", "05/12/2026", "1,00"))
+    assert "R1 em 2026-11 (lote 1)" in d.internos[0]["mensagem"]
+    assert "R1 agora veio em outubro de 2026" in d.perguntas[0]
+
+
+def test_parcela_com_erro_em_um_mes_nao_esconde_a_que_faltou_em_outro(banco, pagar_em):
+    folga = COMISSOES.model_copy(
+        update={"politica": COMISSOES.politica.model_copy(update={"max_quarentena_pct": 100})}
+    )
+    pagar_em(("R1", "05/10/2026", "1.000,00"), ("R2", "05/10/2026", "50,00"), contrato=folga)
+    d = pagar_em(("R2", "05/10/2026", "50,00"), ("R1", "05/11/2026", "erro"), contrato=folga)
+    assert [(f.periodo, f.abertas) for f in d.faltas] == [("2026-10", 1)]
+    pagar_em(("R3", "05/10/2026", "10,00"), ("R3", "06/10/2026", "20,00"), contrato=folga)
+    d = pagar_em(("R3", "05/10/2026", "10,00"), ("R3", "05/11/2026", "erro"), contrato=folga)
+    assert "A diferença já saiu do total" in d.encolheram[0]["mensagem"]
+    d = pagar_em(("R2", "05/10/2026", "50,00"), ("R3", "31/02/2026", "10,00"), contrato=folga)
+    assert "R3" not in [x["chave"] for x in d.ausentes]  # data ilegível: pode ser a de outubro
+
+
+def test_mensagem_nao_culpa_o_arquivo_pela_decisao_de_quem_opera(banco, vendas, enviar):
+    enviar(linha("1"), linha("2"))
+    fechar(banco, vendas, "2026-11")
+    enviar(linha("1"))
+    decidir(banco, vendas, 2, retirar=True)
+    (pergunta,) = devolutiva.do_banco(banco, 2).perguntas
+    assert "Com este arquivo e a decisão sobre as linhas que faltaram, o total passou de" in pergunta

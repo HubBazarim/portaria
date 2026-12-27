@@ -5,7 +5,11 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
+from portaria.cartorio.registro import fechar
+from portaria.core.banco import Banco
+from portaria.core.contrato import carregar as abrir_contrato
 from portaria.web import criar_app
+from tests.conftest import RAIZ
 
 
 @pytest.fixture
@@ -25,7 +29,11 @@ def enviar(cliente, caminho, acao="gravar", nome=None, contrato="vendas", **extr
 def test_conferir_nao_grava_e_gravar_grava_uma_vez(cliente, samples):
     assert "Nenhum arquivo gravado ainda" in cliente.get("/").text
     r = enviar(cliente, samples / "erros_de_linha.csv", "conferir")
-    assert (r.status_code, "prévia, nada foi gravado" in r.text) == (200, True)
+    assert (r.status_code, "Prévia: aceito em parte" in r.text, "nada foi gravado" in r.text) == (
+        200,
+        True,
+        True,
+    )
     assert "Nenhum arquivo gravado ainda" in cliente.get("/").text
     assert "Aceito em parte" in enviar(cliente, samples / "erros_de_linha.csv").text
     assert "já tinha entrado" in enviar(cliente, samples / "erros_de_linha.csv").text
@@ -157,3 +165,71 @@ def test_arquivo_grande_mostra_o_tamanho_de_verdade(cliente, pasta):
         files={"arquivo": ("grande.csv", b"x" * (3 * 1024 * 1024))},
     )
     assert "tem 3,0 MB e o limite deste contrato é 1 MB" in r.text
+
+
+def test_lista_mostra_o_que_a_situacao_aceito_esconderia(cliente, samples, pasta):
+    enviar(cliente, samples / "limpo.csv")
+    with Banco(str(pasta / "teste.db")) as banco:
+        fechar(banco, abrir_contrato(pasta / "contracts" / "vendas.yaml"), "2026-10")
+    assert "Mudou mês fechado" not in cliente.get("/").text
+    enviar(cliente, samples / "reenvio_alterado.csv")
+    r = enviar(cliente, samples / "reenvio_com_falta.csv")
+    assert "Arquivo aceito, com ponto a confirmar" in r.text
+    assert "Decida sobre 3 linhas que vieram antes" in r.text
+    inicio = cliente.get("/").text
+    assert inicio.count("Mudou mês fechado: outubro de 2026") == 2 and "3 linhas faltaram" in inicio
+    cliente.post("/lotes/3/ausentes", data={"acao": "retirar", "periodo": "2026-10"})
+    assert "linhas faltaram" not in cliente.get("/").text
+    assert "Decida sobre" not in cliente.get("/lotes/3").text
+
+
+def test_resultado_comeca_pelo_que_fazer(cliente, samples):
+    pagina = enviar(cliente, samples / "erros_de_linha.csv").text
+    ordem = ["O que fazer agora", 'id="corrigir"', 'id="avisos"', 'id="mensagem"']
+    assert [pagina.index(x) for x in ordem] == sorted(pagina.index(x) for x in ordem)
+    assert "correção de 28 linhas" in pagina and "Assunto: erros_de_linha.csv" in pagina
+    limpo = enviar(cliente, samples / "limpo.csv", "conferir").text
+    assert "Nenhum problema encontrado" in limpo and "Assunto:" not in limpo
+
+
+def test_previa_e_arquivo_antigo_oferecem_o_proximo_passo_sem_perder_o_contrato(cliente, samples):
+    previa = enviar(cliente, samples / "limpo.csv", "conferir").text
+    assert 'name="contrato" value="vendas"' in previa and 'name="de_novo"' not in previa
+    enviar(cliente, samples / "limpo.csv")
+    assert 'name="de_novo"' not in enviar(cliente, samples / "limpo.csv").text
+    enviar(cliente, samples / "reenvio_alterado.csv")
+    antigo = enviar(cliente, samples / "limpo.csv").text
+    assert 'name="de_novo" value="true"' in antigo and 'name="contrato" value="vendas"' in antigo
+
+
+def test_so_oferece_comparar_o_que_da_para_comparar(cliente, samples):
+    enviar(cliente, samples / "limpo.csv")
+    enviar(cliente, samples / "estrutura_quebrada.csv")
+    assert "Comparar" not in cliente.get("/").text  # um aceito e um recusado
+    enviar(cliente, samples / "clientes.csv", contrato="clientes")
+    enviar(cliente, samples / "reenvio_alterado.csv")
+    inicio = cliente.get("/").text
+    assert re.findall(r'<option value="(\d+)"( selected)?>', inicio) == [
+        ("4", ""), ("1", " selected"), ("4", " selected"), ("1", ""),
+    ]  # fmt: skip
+    assert 'href="/comparar?a=1&amp;b=4"' in cliente.get("/lotes/4").text
+    assert "/comparar" not in cliente.get("/lotes/3").text  # clientes não tem valor para somar
+
+
+def test_erro_chega_como_pagina_com_caminho_de_volta(cliente, samples, monkeypatch):
+    monkeypatch.setattr("portaria.web.MAX_CORPO", 1000)
+    casos = {
+        404: [cliente.get("/lotes/99"), cliente.get("/nada")],
+        413: [enviar(cliente, samples / "limpo.csv")],
+        422: [cliente.get("/comparar", params={"a": "x", "b": 1})],
+    }
+    for codigo, respostas in casos.items():
+        for r in respostas:
+            assert r.status_code == codigo and "Voltar ao início" in r.text
+            assert r.headers["content-security-policy"].startswith("default-src 'none'")
+
+
+def test_nenhuma_tela_depende_de_script_ou_de_arquivo_de_fora():
+    for modelo in (RAIZ / "src/portaria/modelos").glob("*.html.j2"):
+        texto = modelo.read_text(encoding="utf-8")
+        assert not re.search(r"<script|<link|<img|url\(|@import|https?://| on\w+=", texto), modelo.name

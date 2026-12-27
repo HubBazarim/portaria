@@ -69,7 +69,7 @@ não tem como comparar: a visão mostra a soma de todos os lotes.
 
 **Processar de novo um arquivo que já entrou.** O mesmo arquivo não entra duas vezes, com duas exceções em que a recusa
 esconderia algo: um envio mais novo passou por cima dele, ou o contrato mudou de versão. A Portaria avisa, e só
-`--de-novo` (ou a caixa na página) grava outra vez. O lote novo substitui o antigo, sem somar em dobro. Em contrato sem
+`--de-novo` (ou o botão "Fazer valer de novo", que a página mostra nesses casos) grava outra vez. O lote novo substitui o antigo, sem somar em dobro. Em contrato sem
 chave isso não é oferecido, porque somaria.
 
 ## D11 · `.env` com senha para o Docker — padrão
@@ -124,3 +124,10 @@ recusado e a mensagem lista as abas. Aba oculta não é lida, e isso é avisado.
 ## D22 · Falha inesperada sai com 4 — padrão
 A SPEC define 0, 1, 2 e 3. Um erro não previsto saía com 1, que quer dizer "aceito em parte", e uma automação seguiria
 em frente sem nada gravado. `PORTARIA_DEPURAR=1` mostra o detalhe.
+
+## D23 · O visual da página — padrão
+A tela responde primeiro "o que eu faço agora?". O resultado abre com a lista de próximos passos, e a lista de arquivos
+mostra mês fechado alterado e linhas que faltaram, que a situação "aceito" escondia. A barra em forma de cancela mostra a
+proporção entre aceitas e quarentena, sempre com os números escritos ao lado. Não há script, imagem nem fonte de fora:
+a letra dos títulos é a Bahnschrift, do Windows, com substitutas nos outros sistemas. A conferência não guarda o
+arquivo; por isso a página o pede de novo na hora de gravar.

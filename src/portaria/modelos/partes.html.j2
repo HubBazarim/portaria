@@ -1,0 +1,19 @@
+{% macro cancela(aceitas, quarentena, status, grande=False) %}
+<div class="cancela {{ status }}{{ ' grande' if grande }}" aria-hidden="true">{% if aceitas %}<i style="flex:{{ aceitas }}"></i>{% endif %}{% if quarentena or not aceitas %}<b style="flex:{{ quarentena or 1 }}"></b>{% endif %}</div>
+{% endmacro %}
+
+{% macro problemas(itens, limite, nome, coluna_final) %}
+<div class="rola folha" tabindex="0" role="region" aria-label="{{ nome }}"><table class="empilha" role="table">
+<thead role="rowgroup"><tr role="row"><th role="columnheader" class="n">Linha</th><th role="columnheader">Coluna</th><th role="columnheader">Valor recebido</th><th role="columnheader">{{ coluna_final }}</th></tr></thead>
+<tbody role="rowgroup">{% for o in itens[:limite] %}<tr role="row"><td role="cell" class="n" data-r="Linha">{{ o.linha }}</td><td role="cell" data-r="Coluna">{{ o.coluna or "linha toda" }}</td><td role="cell" class="valor"{% if o.valor %} data-r="Veio"{% endif %}>{{ o.valor or "" }}</td><td role="cell" class="toda">{{ o.mensagem }}</td></tr>
+{% endfor %}</tbody></table></div>
+{% if itens | length > limite %}<p class="sub">Mostrando {{ limite | milhar }} de {{ itens | length | milhar }}.</p>{% endif %}
+{% endmacro %}
+
+{% macro gravar(contrato, botao, de_novo=False) %}
+<form class="curto" method="post" action="/enviar" enctype="multipart/form-data">
+<input type="hidden" name="contrato" value="{{ contrato }}">{% if de_novo %}<input type="hidden" name="de_novo" value="true">{% endif %}
+
+<label>Arquivo<input type="file" name="arquivo" accept=".csv,.xlsx" required></label>
+<button class="principal" name="acao" value="gravar">{{ botao }}</button></form>
+{% endmacro %}

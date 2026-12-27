@@ -92,3 +92,10 @@ médios foram repetidos antes de corrigir. 33 testes falham no código da v1.4 e
 - Leves: todos corrigidos, menos vendas que trocam de valor entre si em mês fechado, que virou limite no README.
 - O gabarito passou de 18 para todas as regras do código, e um teste impede que uma regra nova fique de fora.
 - Não testado: o trabalho novo do CI com PostgreSQL, porque nada foi publicado.
+
+### v1.6: página redesenhada
+- 401 testes passam em SQLite e PostgreSQL, seis deles novos, sobre as telas.
+- Feito clicando no navegador, em computador e em 375 px de largura: conferir, gravar, retirar linhas, fazer valer de novo
+  um arquivo antigo, comparar e copiar a mensagem. Nenhuma tela rola para o lado no celular.
+- Contraste mínimo de texto: 5,5 no tema claro e 6,7 no escuro (o recomendado é 4,5).
+- Não testado: Firefox e Safari.

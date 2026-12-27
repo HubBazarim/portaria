@@ -4,8 +4,10 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from pydantic import Field
+from starlette.exceptions import HTTPException as ErroHTTP
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from portaria import config, servico
@@ -13,7 +15,6 @@ from portaria.cartorio import ausencias
 from portaria.concilia.cascata import ErroConciliacao, comparar
 from portaria.core import devolutiva
 from portaria.core.banco import Banco, ErroBanco
-from portaria.core.carga import historico
 from portaria.core.contrato import ErroContrato, localizar
 from portaria.core.contrato import carregar as abrir_contrato
 from portaria.core.validacao import validar_conteudo
@@ -37,6 +38,11 @@ def criar_app() -> FastAPI:
     app = FastAPI(title="Portaria", docs_url=None, redoc_url=None, openapi_url=None)
     modelos = devolutiva.ambiente(html=True)
 
+    def aviso(titulo: str, texto: str, codigo: int) -> HTMLResponse:
+        """Todo erro chega como página, com o caminho de volta."""
+        html = modelos.get_template("aviso.html.j2").render(titulo=titulo, texto=texto, web=True)
+        return HTMLResponse(html, codigo, _CABECALHOS)
+
     @app.middleware("http")
     async def proteger(pedido: Request, seguir):
         """Outro site aberto no navegador não pode enviar arquivo para cá."""
@@ -48,7 +54,9 @@ def criar_app() -> FastAPI:
             if not tamanho.isdigit():
                 return PlainTextResponse("Informe o tamanho do envio.", 411)
             if int(tamanho) > MAX_CORPO:
-                return PlainTextResponse("Arquivo grande demais.", 413)
+                return aviso(
+                    "Arquivo grande demais", "O máximo por envio é 200 MB. Divida o arquivo e reenvie.", 413
+                )
         resposta = await seguir(pedido)
         resposta.headers.update(_CABECALHOS)
         return resposta
@@ -58,29 +66,54 @@ def criar_app() -> FastAPI:
 
     @app.exception_handler(ErroBanco)
     async def banco_fora(_: Request, erro: ErroBanco):
-        return PlainTextResponse(str(erro), 503)
+        return aviso("O banco não respondeu", str(erro), 503)
+
+    @app.exception_handler(ErroHTTP)
+    async def recusado(_: Request, erro: ErroHTTP):
+        texto = (
+            erro.detail if erro.status_code != 404 or erro.detail != "Not Found" else "Confira o endereço."
+        )
+        return aviso(
+            "Página não encontrada" if erro.status_code == 404 else "Pedido recusado", texto, erro.status_code
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def mal_preenchido(_: Request, erro: RequestValidationError):
+        campos = ", ".join(sorted({str(e["loc"][-1]) for e in erro.errors()}))
+        return aviso("Falta algo no pedido", f"Confira estes campos e tente de novo: {campos}.", 422)
 
     @app.exception_handler(Exception)
     async def inesperado(_: Request, erro: Exception):
-        return PlainTextResponse(
-            f"Erro inesperado ({type(erro).__name__}). Veja o terminal da Portaria.", 500
+        return aviso(
+            "Algo falhou na Portaria",
+            f"Erro inesperado ({type(erro).__name__}). Os detalhes estão no terminal em que ela foi aberta.",
+            500,
         )
 
-    def pagina_inicial(erro: str = "", codigo: int = 200) -> HTMLResponse:
+    def pagina_inicial(erro: str = "", codigo: int = 200, escolhido: str = "") -> HTMLResponse:
         with Banco(config.banco()) as banco:
-            lotes = historico(banco, limite=20)
+            lotes = servico.recebidos(banco)
+            comparaveis = servico.comparaveis(banco, config.pasta_contratos())
         contratos = sorted(p.stem for p in config.pasta_contratos().glob("*.yaml"))
         html = modelos.get_template("inicio.html.j2").render(
-            contratos=contratos, lotes=lotes, erro=erro, situacoes=devolutiva.STATUS
+            contratos=contratos,
+            lotes=lotes,
+            comparaveis=comparaveis,
+            erro=erro,
+            escolhido=escolhido,
+            situacoes=devolutiva.STATUS,
+            web=True,
         )
         return HTMLResponse(html, codigo)
 
-    def relatorio(d: devolutiva.Devolutiva) -> HTMLResponse:
-        return HTMLResponse(modelos.get_template("relatorio.html.j2").render(d=d, web=True))
+    def relatorio(d: devolutiva.Devolutiva, banco: Banco | None = None, **extra) -> HTMLResponse:
+        if banco:
+            extra["anterior"] = servico.anterior(banco, d, config.pasta_contratos())
+            extra["mensagem"] = devolutiva.mensagem(d)
+        return HTMLResponse(modelos.get_template("relatorio.html.j2").render(d=d, web=True, **extra))
 
-    def buscar(lote_id: int) -> devolutiva.Devolutiva:
-        with Banco(config.banco()) as banco:
-            d = devolutiva.do_banco(banco, lote_id)
+    def buscar(banco: Banco, lote_id: int) -> devolutiva.Devolutiva:
+        d = devolutiva.do_banco(banco, lote_id)
         if d is None:
             raise HTTPException(404, "Lote não encontrado.")
         return d
@@ -101,14 +134,15 @@ def criar_app() -> FastAPI:
         except ErroContrato as erro:
             return pagina_inicial(str(erro), 400)
         if not arquivo.filename:
-            return pagina_inicial("Escolha um arquivo antes de enviar.", 400)
+            return pagina_inicial("Escolha um arquivo antes de enviar.", 400, contrato)
         # Lê um byte além do limite: basta para o validador recusar sem guardar o resto.
         conteudo = arquivo.file.read(int(c.arquivo.max_mb * 1024 * 1024) + 1)
         resultado = validar_conteudo(conteudo, arquivo.filename, c, arquivo.size)
         if acao == "conferir":
-            return relatorio(devolutiva.de_resultado(resultado))
+            return relatorio(devolutiva.de_resultado(resultado), contrato=contrato)
         with Banco(config.banco()) as banco:
-            return relatorio(servico.receber(banco, resultado, de_novo=de_novo).devolutiva)
+            d = servico.receber(banco, resultado, de_novo=de_novo).devolutiva
+            return relatorio(d, banco, contrato=contrato)
 
     @app.get("/comparar")
     def comparar_lotes(a: NumeroLote, b: NumeroLote, periodo: str = ""):
@@ -122,7 +156,8 @@ def criar_app() -> FastAPI:
 
     @app.get("/lotes/{lote_id}")
     def lote(lote_id: NumeroLote):
-        return relatorio(buscar(lote_id))
+        with Banco(config.banco()) as banco:
+            return relatorio(buscar(banco, lote_id), banco)
 
     @app.post("/lotes/{lote_id}/ausentes")
     def ausentes(
@@ -140,12 +175,15 @@ def criar_app() -> FastAPI:
 
     @app.get("/lotes/{lote_id}/mensagem.txt")
     def mensagem(lote_id: NumeroLote):
-        return PlainTextResponse(devolutiva.mensagem(buscar(lote_id)))
+        with Banco(config.banco()) as banco:
+            return PlainTextResponse(devolutiva.mensagem(buscar(banco, lote_id)))
 
     @app.get("/lotes/{lote_id}/quarentena.csv")
     def quarentena(lote_id: NumeroLote):
+        with Banco(config.banco()) as banco:
+            d = buscar(banco, lote_id)
         return Response(
-            devolutiva.quarentena_csv(buscar(lote_id)),
+            devolutiva.quarentena_csv(d),
             media_type="text/csv; charset=utf-8",
             headers={"Content-Disposition": f'attachment; filename="lote_{lote_id:05d}_quarentena.csv"'},
         )

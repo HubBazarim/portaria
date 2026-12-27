@@ -6,54 +6,106 @@
 <title>{% block titulo %}Portaria{% endblock %}</title>
 <style>
 :root { color-scheme: light dark;
-  --fundo: light-dark(#f6f7f5, #15191a); --folha: light-dark(#fff, #1d2324); --tinta: light-dark(#1c2526, #e6ebea);
-  --suave: light-dark(#5b6869, #9fadac); --traco: light-dark(#d9dfdd, #334041); --marca: light-dark(#0f5c56, #6cc5bb);
-  --ok: light-dark(#1e6b3a, #7fd09a); --atencao: light-dark(#8a5300, #f0b860); --recusa: light-dark(#a02a22, #ff9d92);
-  --sobe: light-dark(#2a78d6, #3987e5); --desce: light-dark(#e34948, #e66767); }
+  --parede: light-dark(#e9ecf1, #172036); --folha: light-dark(#fff, #202c49); --tinta: light-dark(#1a2233, #e8ecf6);
+  --suave: light-dark(#535d75, #aeb9d1); --traco: light-dark(#ccd3df, #3a486b); --placa: light-dark(#1d3f8f, #2c56b8);
+  --link: light-dark(#1d3f8f, #a9c4ff); --entra: light-dark(#1f7a4d, #45b97c); --ok: light-dark(#1b6b43, #7bd6a4);
+  --atencao: light-dark(#7a5200, #f5c445); --recusa: light-dark(#b3261e, #ff9c91);
+  --listra: #f0b400; --listra-escura: light-dark(#2a2e38, #0b0e16); --barreira: #c8322a; --barreira-clara: #fff;
+  --sobe: light-dark(#2a78d6, #5b9df0); --desce: light-dark(#e34948, #e8716f);
+  --placar: Bahnschrift, "DIN Alternate", "Segoe UI", system-ui, sans-serif; }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--fundo); color: var(--tinta); font: 16px/1.5 "Segoe UI", system-ui, sans-serif; }
-main { max-width: 1000px; margin: 0 auto; padding: 32px 20px 64px; }
-header.topo { border-bottom: 1px solid var(--traco); background: var(--folha); }
-header.topo a { display: block; max-width: 1000px; margin: 0 auto; padding: 14px 20px; color: var(--marca);
-  font-weight: 700; text-decoration: none; letter-spacing: .02em; }
-h1 { font-size: 1.75rem; line-height: 1.2; margin: 0 0 4px; } h2 { font-size: 1.15rem; margin: 36px 0 10px; }
+body { margin: 0; background: var(--parede); color: var(--tinta); font: 16px/1.5 "Segoe UI", system-ui, sans-serif; }
+main { max-width: 1040px; margin: 0 auto; padding: 24px 24px 72px; }
+.placa { display: inline-block; padding: 9px 18px 8px; border-radius: 5px; background: var(--placa); color: #fff;
+  box-shadow: inset 0 0 0 2px var(--placa), inset 0 0 0 3.5px #fff; font: 600 1.15rem/1.2 var(--placar); text-decoration: none; }
+h1, h2, h3 { font-family: var(--placar); font-weight: 600; line-height: 1.15; text-wrap: balance; }
+h1 { font-size: 2.1rem; margin: 36px 0 6px; } h2 { font-size: 1.4rem; margin: 48px 0 8px; scroll-margin-top: 16px; }
+h3 { font-size: 1.1rem; margin: 24px 0 8px; }
+p { max-width: 75ch; } a { color: var(--link); text-underline-offset: 3px; }
 .sub { color: var(--suave); margin: 0 0 16px; overflow-wrap: anywhere; }
-.ACEITO { color: var(--ok); } .COM_QUARENTENA { color: var(--atencao); } .REJEITADO { color: var(--recusa); }
-.conta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; margin: 24px 0; padding: 18px 20px;
-  background: var(--folha); border: 1px solid var(--traco); border-radius: 8px; }
-.conta b { font-size: 1.7rem; font-variant-numeric: tabular-nums; margin-right: 6px; }
-.conta span { white-space: nowrap; } .conta .sinal { color: var(--suave); font-size: 1.3rem; }
-.rola { overflow-x: auto; background: var(--folha); border: 1px solid var(--traco); border-radius: 8px; }
-table { border-collapse: collapse; width: 100%; font-size: .93rem; }
-th, td { text-align: left; padding: 8px 12px; border-top: 1px solid var(--traco); vertical-align: top; }
+.ACEITO { color: var(--ok); } .COM_QUARENTENA, .ponto { color: var(--atencao); } .REJEITADO { color: var(--recusa); }
+.folha { background: var(--folha); border: 1px solid var(--traco); border-radius: 6px; }
+.erro { padding: 12px 16px; border-left: 5px solid var(--recusa); font-weight: 600; }
+
+/* A cancela: quanto entrou e quanto ficou retido. Os números vêm sempre escritos ao lado. */
+.cancela { display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; }
+.cancela i { background: var(--entra); min-width: 10px; }
+.cancela b { min-width: 14px; box-shadow: inset 0 0 0 1.5px var(--listra); background: repeating-linear-gradient(-55deg, var(--listra) 0 6px, var(--listra-escura) 6px 12px); }
+.cancela.REJEITADO b { box-shadow: inset 0 0 0 1.5px var(--barreira); background: repeating-linear-gradient(-55deg, var(--barreira) 0 12px, var(--barreira-clara) 12px 24px); }
+.cancela.grande { height: 22px; border-radius: 4px; } .cancela.grande b { min-width: 30px; }
+.conta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin: 28px 0 10px; max-width: none; }
+.conta strong { font: 600 2.1rem/1.1 var(--placar); margin-right: 7px; } .conta span { white-space: nowrap; }
+.conta .sinal { color: var(--suave); font: 1.6rem/1 var(--placar); }
+
+form { margin: 0; } label { font-weight: 600; } .dica { display: block; color: var(--suave); font-size: .9rem; font-weight: 400; }
+select, input { font: inherit; color: inherit; width: 100%; height: 48px; margin-top: 6px; padding: 8px 10px;
+  border: 1px solid var(--suave); border-radius: 5px; background: var(--folha); }
+input[type=file] { padding: 5px 6px; line-height: 36px; }
+::file-selector-button { font: inherit; font-weight: 600; margin-right: 12px; padding: 0 12px; height: 34px; line-height: 1.2; cursor: pointer;
+  border: 1px solid var(--link); border-radius: 4px; background: transparent; color: var(--link); }
+button { font: 600 1rem/1.2 var(--placar); min-height: 44px; padding: 10px 20px; border-radius: 5px; cursor: pointer;
+  border: 1.5px solid var(--link); background: transparent; color: var(--link); }
+button.principal { background: var(--placa); border-color: var(--placa); color: #fff; }
+button:hover { text-decoration: underline; text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
+.balcao { display: grid; grid-template-columns: 3fr 2fr; gap: 20px 24px; margin: 24px 0; padding: 24px; }
+.balcao .botoes { grid-column: 1 / -1; } .botoes { display: flex; flex-wrap: wrap; gap: 12px; }
+.curto { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 12px; }
+.curto label { flex: 1 1 220px; min-width: 0; } .curto button { height: 48px; } .curto .mes { flex: 0 1 180px; }
+
+.recebidos { list-style: none; margin: 0; padding: 0; }
+.recebidos li { position: relative; display: grid; grid-template-columns: 5fr 4fr 4fr; gap: 4px 28px; align-items: center;
+  padding: 14px 20px; border-top: 1px solid var(--traco); }
+.recebidos li:first-child { border-top: 0; } .recebidos li:hover { background: var(--parede); }
+.recebidos a { font-weight: 600; overflow-wrap: anywhere; } .recebidos a::after { content: ""; position: absolute; inset: 0; }
+.recebidos small, td small { display: block; color: var(--suave); font-size: .875rem; }
+.recebidos .cancela { margin-bottom: 6px; } .recebidos strong { font-weight: 600; } .recebidos .ponto { font-size: .9rem; }
+
+.fazer { margin: 28px 0 0; padding: 20px 24px; } .fazer h2 { margin: 0 0 4px; }
+.fazer ol { margin: 0; padding: 0 0 0 1.4em; } .fazer li { padding: 10px 0 10px 4px; } .fazer li + li { border-top: 1px solid var(--traco); }
+.fazer li::marker { font: 600 1.1rem var(--placar); } .fazer p { margin: 0; } .fazer .ir { margin-top: 2px; display: flex; flex-wrap: wrap; gap: 2px 20px; }
+.fazer.livre { border-left: 5px solid var(--entra); }
+
+.rola { overflow-x: auto; } table { border-collapse: collapse; width: 100%; font-size: .94rem; }
+th, td { text-align: left; padding: 9px 14px; border-top: 1px solid var(--traco); vertical-align: top; }
 thead th { border-top: 0; color: var(--suave); font-weight: 600; white-space: nowrap; }
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-td code { display: inline-block; min-width: 19ch; font: .9em Consolas, monospace; overflow-wrap: anywhere; }
-td small { display: block; color: var(--suave); } tr.total td { font-weight: 600; background: var(--fundo); }
-.plot { min-width: 260px; width: 40%; } .trilho { position: relative; height: 18px; margin-top: 3px; }
+td.valor { overflow-wrap: anywhere; min-width: calc(19ch + 28px); } tr.total td { font-weight: 600; background: var(--parede); } tr.total small { font-weight: 400; }
+.faltas { list-style: none; margin: 0; padding: 0; } .faltas li { padding: 16px 20px; border-top: 1px solid var(--traco); }
+.faltas li:first-child { border-top: 0; } .faltas h3 { margin: 0; } .faltas p { margin: 2px 0 8px; }
+.faltas form { margin-top: 12px; } summary { cursor: pointer; color: var(--link); } details ul { columns: 16rem; padding-left: 1.2em; }
+.carta { margin: 0; padding: 18px 20px; max-height: 26rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  font: inherit; user-select: all; cursor: copy; }
+.plot { min-width: 240px; width: 38%; } .trilho { position: relative; height: 18px; margin-top: 3px; }
 .trilho i { position: absolute; top: -9px; bottom: -9px; width: 1px; background: var(--suave); }
 .trilho b { position: absolute; top: 0; height: 18px; min-width: 2px; border-radius: 3px; }
 .sobe { background: var(--sobe); } .desce { background: var(--desce); }
-.legenda { margin-top: 8px; font-size: .9rem; } .legenda b { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin: 0 4px 0 10px; }
-ul { padding-left: 20px; } a { color: var(--marca); }
-form.linha { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 12px 0; }
-form.linha input { font: inherit; padding: 8px; width: 9rem; border: 1px solid var(--traco); border-radius: 6px;
-  background: var(--fundo); color: inherit; }
-form.envio { display: grid; gap: 16px; max-width: 520px; margin: 24px 0; padding: 20px; background: var(--folha);
-  border: 1px solid var(--traco); border-radius: 8px; }
-label { display: grid; gap: 6px; font-weight: 600; } select, input[type=file] { font: inherit; padding: 8px;
-  border: 1px solid var(--traco); border-radius: 6px; background: var(--fundo); color: inherit; width: 100%; }
-label.marcar { display: flex; align-items: center; gap: 8px; font-weight: 400; }
-.falta { padding: 12px 16px; margin: 0 0 12px; background: var(--folha); border: 1px solid var(--traco); border-radius: 8px; }
-.falta p { margin: 0 0 8px; } .falta form { margin-top: 12px; }
-.botoes { display: flex; flex-wrap: wrap; gap: 10px; }
-button { font: inherit; font-weight: 600; padding: 9px 18px; border-radius: 6px; border: 1px solid var(--marca);
-  background: transparent; color: var(--marca); cursor: pointer; }
-button.principal { background: var(--marca); color: var(--folha); }
-:focus-visible { outline: 3px solid var(--marca); outline-offset: 2px; }
+.legenda { margin-top: 10px; font-size: .9rem; } .legenda b { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin: 0 4px 0 12px; }
+.legenda b:first-child { margin-left: 0; }
+
+@media (max-width: 720px) {
+  main { padding: 16px 16px 56px; } h1 { font-size: 1.7rem; margin-top: 28px; } h2 { margin-top: 40px; }
+  .balcao { grid-template-columns: minmax(0, 1fr); padding: 18px 16px; } .botoes button { flex: 1 1 100%; }
+  .recebidos li { grid-template-columns: minmax(0, 1fr); padding: 14px 16px; } .recebidos .cancela { margin-top: 6px; }
+  .conta strong { font-size: 1.7rem; } .fazer { padding: 16px; } .faltas li { padding: 14px 16px; }
+  /* No celular cada linha vira um bloco: o mais importante não pode ficar fora da tela. */
+  .empilha thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .empilha tr { display: block; padding: 12px 16px; border-top: 1px solid var(--traco); }
+  .empilha tbody tr:first-child { border-top: 0; } .empilha tr.total { background: var(--parede); }
+  .empilha td, .empilha td.n { display: inline-block; min-width: 0; padding: 0; border: 0; text-align: left; white-space: normal; }
+  .empilha td[data-r] { margin-right: 14px; } .empilha td[data-r]::before { content: attr(data-r) " "; color: var(--suave); font-weight: 400; }
+  .empilha td.toda { display: block; margin-top: 2px; } .empilha td:empty { display: none; }
+  .cascata tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; } .cascata td.motivo { grid-row: span 2; }
+  .cascata td.n { text-align: right; margin-right: 0; } .cascata td.plot { grid-column: 1 / -1; width: auto; margin-top: 10px; } .cascata .trilho i { top: -4px; bottom: -4px; }
+}
+@media print { form, .fazer, .placa { display: none; } body { background: none; } }
 </style>
 </head>
 <body>
+<main>
+{% if web is defined %}<a class="placa" href="/">Portaria</a>{% else %}<span class="placa">Portaria</span>{% endif %}
+
 {% block corpo %}{% endblock %}
+</main>
 </body>
 </html>

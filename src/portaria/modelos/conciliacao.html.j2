@@ -1,35 +1,38 @@
 {% extends "base.html.j2" %}
 {% block titulo %}Conciliação: lote {{ c.lote_a.id }} e lote {{ c.lote_b.id }}{% endblock %}
 {% block corpo %}
-{% if web is defined %}<header class="topo"><a href="/">Portaria</a></header>{% endif %}
-<main>
-<h1>{{ c.diferenca | sinal }} entre as duas entregas</h1>
-<p class="sub">Lote {{ c.lote_a.id }} e lote {{ c.lote_b.id }} · contrato {{ c.lote_a.contrato }}{% if c.periodo %} · só {{ c.periodo }}{% endif %}</p>
-<div class="rola" tabindex="0" role="region" aria-label="Cascata da diferença"><table class="cascata">
-<thead><tr><th>Passo</th><th class="n">Chaves</th><th class="n">Efeito</th><th class="plot">Acumulado a partir do lote {{ c.lote_a.id }}</th></tr></thead>
-<tbody>
-<tr class="total"><td>Lote {{ c.lote_a.id }}<small>{{ c.lote_a.arquivo }}{% if c.lote_a.quarentena %} · {{ c.lote_a.quarentena | milhar }} em quarentena, fora deste total{% endif %}</small></td><td></td><td class="n">{{ c.total_a | reais }}</td><td></td></tr>
-{% for b in c.barras %}
-<tr{% if b.nome == "não explicado" and b.valor %} class="REJEITADO"{% endif %}><td>{{ b.nome | capitalize }}<small>{{ b.explicacao }}</small></td><td class="n">{{ "" if b.chaves is none else b.chaves | milhar }}</td><td class="n">{{ b.valor | sinal }}</td>
-<td class="plot"><div class="trilho" title="{{ b.nome }}: {{ b.valor | sinal }}"><i style="left:{{ b.zero }}%"></i>{% if b.valor %}<b class="{{ 'sobe' if b.valor > 0 else 'desce' }}" style="left:{{ b.esquerda }}%;width:{{ b.largura }}%"></b>{% endif %}</div></td></tr>
+{% set parados = c.barras | rejectattr("valor") | rejectattr("chaves") | rejectattr("nome", "equalto", "não explicado") | map(attribute="nome") | list %}
+<h1>{% if c.diferenca %}{{ c.diferenca | sinal }} entre as duas entregas{% else %}As duas entregas têm o mesmo total{% endif %}</h1>
+<p class="sub">Lote {{ c.lote_a.id }} e lote {{ c.lote_b.id }}, contrato {{ c.lote_a.contrato }}{% if c.periodo %}, só {{ c.periodo | mes }}{% endif %}</p>
+{% macro ponta(lote, total) %}<tr role="row" class="total"><td role="cell" class="motivo">Lote {{ lote.id }}<small>{{ lote.arquivo }}{% if lote.quarentena %}, com {{ lote.quarentena | milhar }} em quarentena, fora deste total{% endif %}</small></td><td role="cell"></td><td role="cell" class="n">{{ total | reais }}</td><td role="cell"></td></tr>{% endmacro %}
+<div class="rola folha" tabindex="0" role="region" aria-label="Cascata da diferença"><table class="cascata empilha" role="table">
+<thead role="rowgroup"><tr role="row"><th role="columnheader">Motivo</th><th role="columnheader" class="n">Chaves</th><th role="columnheader" class="n">Efeito</th><th role="columnheader" class="plot">Caminho entre os dois totais</th></tr></thead>
+<tbody role="rowgroup">
+{{ ponta(c.lote_a, c.total_a) }}
+{% for b in c.barras if b.nome not in parados %}
+<tr role="row"{% if b.nome == "não explicado" and b.valor %} class="REJEITADO"{% endif %}><td role="cell" class="motivo">{{ b.nome | capitalize }}<small>{{ b.explicacao if b.valor or b.nome != "não explicado" else "a conta fecha: cada centavo tem motivo" }}</small></td><td role="cell" class="n" data-r="Chaves">{{ "" if b.chaves is none else b.chaves | milhar }}</td><td role="cell" class="n">{{ b.valor | sinal }}</td>
+<td role="cell" class="plot"><div class="trilho" title="{{ b.nome }}: {{ b.valor | sinal }}"><i style="left:{{ b.zero }}%"></i>{% if b.valor %}<b class="{{ 'sobe' if b.valor > 0 else 'desce' }}" style="left:{{ b.esquerda }}%;width:{{ b.largura }}%"></b>{% endif %}</div></td></tr>
 {% endfor %}
-<tr class="total"><td>Lote {{ c.lote_b.id }}<small>{{ c.lote_b.arquivo }}{% if c.lote_b.quarentena %} · {{ c.lote_b.quarentena | milhar }} em quarentena, fora deste total{% endif %}</small></td><td></td><td class="n">{{ c.total_b | reais }}</td><td></td></tr>
+{{ ponta(c.lote_b, c.total_b) }}
 </tbody></table></div>
-<p class="sub legenda"><b class="sobe"></b> aumenta o total <b class="desce"></b> diminui o total. A linha vertical é o total do lote {{ c.lote_a.id }}.</p>
+<p class="sub legenda"><b class="sobe"></b>aumenta o total <b class="desce"></b>diminui o total. A linha vertical marca o total do lote {{ c.lote_a.id }}.{% if parados %}<br>Sem nenhum caso: {{ parados | join(", ") }}.{% endif %}</p>
 {% if c.grupos %}
 <h2>Por grupo</h2>
-<div class="rola" tabindex="0" role="region" aria-label="Diferença por grupo"><table>
-<thead><tr><th>Grupo</th><th class="n">Lote {{ c.lote_a.id }}</th><th class="n">Lote {{ c.lote_b.id }}</th><th class="n">Diferença</th></tr></thead>
-<tbody>{% for nome, a, b in c.grupos %}<tr><td>{{ nome }}</td><td class="n">{{ a | reais }}</td><td class="n">{{ b | reais }}</td><td class="n">{{ (b - a) | sinal }}</td></tr>
+{% if c.grupos_mudados %}
+<div class="rola folha" tabindex="0" role="region" aria-label="Diferença por grupo"><table class="empilha" role="table">
+<thead role="rowgroup"><tr role="row"><th role="columnheader">Grupo</th><th role="columnheader" class="n">Lote {{ c.lote_a.id }}</th><th role="columnheader" class="n">Lote {{ c.lote_b.id }}</th><th role="columnheader" class="n">Diferença</th></tr></thead>
+<tbody role="rowgroup">{% for nome, a, b in c.grupos_mudados %}<tr role="row"><td role="cell" class="toda">{{ nome }}</td><td role="cell" class="n" data-r="Lote {{ c.lote_a.id }}">{{ a | reais }}</td><td role="cell" class="n" data-r="Lote {{ c.lote_b.id }}">{{ b | reais }}</td><td role="cell" class="n" data-r="Diferença">{{ (b - a) | sinal }}</td></tr>
 {% endfor %}</tbody></table></div>
+{% endif %}
+{% set iguais = c.grupos | length - c.grupos_mudados | length %}
+{% if iguais %}<p class="sub legenda">{{ "1 grupo ficou igual" if iguais == 1 else iguais | milhar ~ " grupos ficaram iguais" }}.</p>{% endif %}
 {% endif %}
 {% if c.detalhes %}
 <h2>Maiores diferenças</h2>
-<div class="rola" tabindex="0" role="region" aria-label="Maiores diferenças por chave"><table>
+<div class="rola folha" tabindex="0" role="region" aria-label="Maiores diferenças por chave"><table>
 <thead><tr><th>Chave</th><th>Motivo</th><th class="n">Efeito</th></tr></thead>
 <tbody>{% for d in c.detalhes[:50] %}<tr><td>{{ d.chave }}</td><td>{{ d.categoria | capitalize }}</td><td class="n">{{ d.valor | sinal }}</td></tr>
 {% endfor %}</tbody></table></div>
-{% if c.detalhes | length > 50 %}<p class="sub">Mostrando 50 de {{ c.detalhes | length | milhar }}.</p>{% endif %}
+{% if c.detalhes | length > 50 %}<p class="sub legenda">Mostrando 50 de {{ c.detalhes | length | milhar }}.</p>{% endif %}
 {% endif %}
-</main>
 {% endblock %}

@@ -2,7 +2,6 @@
 
 import csv
 import io
-from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -43,6 +42,11 @@ class Falta:
         return sum(x["retirada"] for x in self.linhas)
 
     @property
+    def decidida(self) -> bool:
+        """Só a retirada fica registrada: sem ela, as linhas continuam no total."""
+        return self.retiradas == self.faltaram
+
+    @property
     def parcial(self) -> bool:
         return self.faltaram > self.vieram
 
@@ -71,11 +75,23 @@ class Devolutiva:
 
     @property
     def titulo(self) -> str:
-        return STATUS[self.status]
+        """Mês fechado que mudou ou linha que faltou não pode aparecer só como "aceito"."""
+        aceito = self.status == "ACEITO"
+        return STATUS[self.status] + (", com ponto a confirmar" if aceito and self.a_confirmar else "")
 
     @property
     def totais_alterados(self) -> list[dict]:
         return [a for a in self.alertas if not a["grupo"]]
+
+    @property
+    def fechados(self) -> dict[str, list[dict]]:
+        """Por período fechado, uma linha por grupo com quantidade e valor juntos. O total vem primeiro."""
+        saida: dict[str, dict[str, dict]] = {}
+        for a in self.alertas:
+            vazio = {"grupo": a["grupo"], "linhas": None, "valor": None}
+            linha = saida.setdefault(a["periodo"], {}).setdefault(a["grupo"], vazio)
+            linha["valor" if a["metrica"] == "soma_centavos" else "linhas"] = a
+        return {periodo: list(grupos.values()) for periodo, grupos in saida.items()}
 
     @property
     def divisoes_alteradas(self) -> dict[str, list[dict]]:
@@ -97,10 +113,6 @@ class Devolutiva:
         for a in self.ausentes:
             por_mes.setdefault(a["periodo"], []).append(a)
         return [Falta(mes, self.vieram.get(mes, 0), linhas) for mes, linhas in por_mes.items()]
-
-    @property
-    def por_regra(self) -> list[tuple[str, int]]:
-        return Counter(e["regra"] for e in self.erros).most_common()
 
 
 def de_resultado(r: Resultado) -> Devolutiva:
@@ -175,13 +187,35 @@ def _data_br(iso: str) -> str:
     return datetime.fromisoformat(iso).strftime("%d/%m/%Y às %H:%M")
 
 
-def _milhar(numero: int) -> str:
+_MESES = [
+    "janeiro",
+    "fevereiro",
+    "março",
+    "abril",
+    "maio",
+    "junho",
+    "julho",
+    "agosto",
+    "setembro",
+    "outubro",
+    "novembro",
+    "dezembro",
+]
+
+
+def mes_por_extenso(periodo: str) -> str:
+    """2026-10 -> outubro de 2026. Outro formato passa como veio."""
+    ano, _, mes = periodo.partition("-")
+    return f"{_MESES[int(mes) - 1]} de {ano}" if mes.isdecimal() and 1 <= int(mes) <= 12 else periodo
+
+
+def milhar(numero: int) -> str:
     return f"{numero:,}".replace(",", ".")
 
 
 def reais(centavos: int) -> str:
     sinal = "-" if centavos < 0 else ""
-    return f"{sinal}R$ {_milhar(abs(centavos) // 100)},{abs(centavos) % 100:02d}"
+    return f"{sinal}R$ {milhar(abs(centavos) // 100)},{abs(centavos) % 100:02d}"
 
 
 def sinal(centavos: int) -> str:
@@ -189,7 +223,7 @@ def sinal(centavos: int) -> str:
 
 
 def medida(valor: int, metrica: str) -> str:
-    return reais(valor) if metrica == "soma_centavos" else _milhar(valor)
+    return reais(valor) if metrica == "soma_centavos" else milhar(valor)
 
 
 def _plano(texto: str) -> str:
@@ -207,7 +241,8 @@ def ambiente(html: bool) -> Environment:
     )
     env.filters |= {
         "data_br": _data_br,
-        "milhar": _milhar,
+        "mes": mes_por_extenso,
+        "milhar": milhar,
         "plano": _plano,
         "reais": reais,
         "sinal": sinal,
@@ -219,7 +254,7 @@ def ambiente(html: bool) -> Environment:
 
 def falta_em_texto(f: Falta) -> str:
     """A mesma frase no terminal e na mensagem para quem enviou."""
-    uma, n = f.faltaram == 1, _milhar(f.faltaram)
+    uma, n = f.faltaram == 1, milhar(f.faltaram)
     quais = ", ".join(_plano(x["chave"]) for x in f.linhas[:5]) + (" e outras" if f.faltaram > 5 else "")
     valor = f" ({reais(f.valor)})" if f.valor is not None else ""
     frase = (
@@ -227,12 +262,10 @@ def falta_em_texto(f: Falta) -> str:
         + (f"{n} linha que veio antes não está" if uma else f"{n} linhas que vieram antes não estão")
         + f" neste arquivo{valor}: {quais}."
     )
-    if f.retiradas == f.faltaram:
+    if f.decidida:
         return f"{frase} {'Foi retirada' if uma else 'Foram retiradas'} do total."
     if f.parcial:
-        return (
-            f"{frase} Parece que o arquivo veio incompleto: trouxe {_milhar(f.vieram)}. Nada saiu do total."
-        )
+        return f"{frase} Parece que o arquivo veio incompleto: trouxe {milhar(f.vieram)}. Nada saiu do total."
     return f"{frase} {'Continua' if uma else 'Continuam'} no total até alguém confirmar o cancelamento."
 
 

@@ -59,6 +59,10 @@ class Conciliacao:
         return self.diferenca - sum(p.valor for p in self.passos.values())
 
     @property
+    def grupos_mudados(self) -> list[tuple[str, int, int]]:
+        return [g for g in self.grupos if g[1] != g[2]]
+
+    @property
     def barras(self) -> list[dict]:
         """Barras flutuantes em % da largura. O zero é o total do primeiro lote."""
         passos = [(nome, p.valor, p.chaves) for nome, p in self.passos.items()]

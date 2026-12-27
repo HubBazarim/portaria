@@ -121,7 +121,7 @@ def test_mensagem_pergunta_se_a_mudanca_foi_intencional(banco, vendas, enviar):
     r = enviar(linha("1", "1.000,00"))
     texto = devolutiva.mensagem(r.devolutiva)
     assert "2026-11 já estava fechado e este arquivo mudou o total de R$ 1.234,56 para R$ 1.000,00" in texto
-    assert "vendedor=Ana" in devolutiva.relatorio_html(r.devolutiva)
+    assert "vendedor: Ana" in devolutiva.relatorio_html(r.devolutiva)
 
 
 def test_troca_de_vendedor_em_mes_fechado_e_perguntada_a_quem_enviou(banco, vendas, enviar):

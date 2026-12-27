@@ -85,6 +85,13 @@ class Chaves(_Modelo):
     municipio: str
 
 
+class Cortina(_Modelo):
+    """O que um agente de IA pode consultar, sempre somado. Sem esta seção, o contrato é invisível para ele."""
+
+    metricas: list[str] = []
+    dimensoes: list[str] = Field(min_length=1)
+
+
 class Contrato(_Modelo):
     contrato: Nome
     versao: int = Field(ge=1)
@@ -96,6 +103,7 @@ class Contrato(_Modelo):
     politica: Politica = Politica()
     conciliacao: Conciliacao | None = None
     chaves: Chaves | None = None
+    cortina: Cortina | None = None
 
     @model_validator(mode="after")
     def _referencias(self):
@@ -118,6 +126,18 @@ class Contrato(_Modelo):
                 raise ValueError(f"chaves.cnpj precisa ser do tipo cnpj, e '{self.chaves.cnpj}' não é")
             for nome in (self.chaves.nome, self.chaves.municipio):
                 self._coluna(nome, "chaves")
+        if self.cortina:
+            for nome in self.cortina.metricas:
+                if self._coluna(nome, "cortina").tipo not in {"inteiro", *DINHEIRO} or nome in self.chave:
+                    raise ValueError(
+                        f"cortina.metricas aceita dinheiro ou inteiro fora da chave, não '{nome}'"
+                    )
+            for nome in self.cortina.dimensoes:
+                if (
+                    self._coluna(nome, "cortina").tipo not in {"texto", "inteiro", "data"}
+                    or nome in self.chave
+                ):
+                    raise ValueError(f"cortina.dimensoes não aceita '{nome}': chave, documento ou dinheiro")
         for nome, coluna in self.colunas.items():
             if coluna.tipo in DINHEIRO and f"{nome}_centavos" in self.colunas:
                 raise ValueError(

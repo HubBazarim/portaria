@@ -10,7 +10,7 @@
 | 5 | v1.1 Cartório | pronta |
 | 6 | v1.2 Conciliação | pronta |
 | 7 | v1.3 Chaves | pronta |
-| 8 | v1.4 Cortina | |
+| 8 | v1.4 Cortina | pronta |
 
 ## Só você pode fazer
 - [ ] Fase 0: descrever 2 planilhas reais que já viu (só a estrutura) e conversar com alguém do comercial.
@@ -60,3 +60,8 @@ lotes com repetição, valor negativo e mês trocado: a soma das categorias é s
 `python -m pytest -q -n auto` com `PORTARIA_TEST_PG` → 253 passed. `python scripts/medir_chaves.py`: CNPJ idêntico 14 de
 14; nome e município 14 de 14; nome parecido 17 de 31; mesmo nome com CNPJs diferentes 0 de 14 (armadilha); 45 de 56
 repetidos achados. Pelo terminal: uma união aprovada e desfeita voltou ao estado anterior.
+
+### Fase 8 (v1.4)
+`python -m pytest -q -n auto` com `PORTARIA_TEST_PG` → 283 passed. Um teste abre `python -m portaria mcp` em outro
+processo e conversa pela entrada padrão. Com a proteção quebrada de propósito em três cópias, a bateria falhou nas três.
+Usuário PostgreSQL só com `SELECT` na visão: o servidor funciona; `dados_*`, `quarentena` e `DELETE` são negados.

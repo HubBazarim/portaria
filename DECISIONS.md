@@ -76,3 +76,8 @@ real tiver dezenas de milhares de linhas. Municípios com mais de 500 cadastros 
 ## D17 · A regra de nome não foi ajustada para acertar a amostra — padrão
 As 14 sugestões erradas por nome parecido são os "II" plantados como armadilha. Excluir "II" levaria a precisão a
 100% no papel, medindo a regra contra a armadilha que ela já conhece. Fica a pessoa decidindo e o número publicado.
+
+## D18 · Cubo mínimo na Cortina — padrão
+Esconder só os grupos pequenos de cada resposta não basta: total menos os grupos visíveis revela o escondido. Por
+isso toda resposta sai do mesmo cubo, já sem as combinações pequenas. O custo: com muitas dimensões, mais dados ficam
+de fora, e o total pode ser menor que o real. A resposta avisa com `parcial: true`.

@@ -324,6 +324,20 @@ def _resumo(r: Resultado, mostrar: int) -> None:
                 typer.echo(f"  ... e mais {len(itens) - mostrar}. Use --mostrar para ver mais.")
 
 
+@app.command()
+def mcp() -> None:
+    """Servidor MCP: um agente de IA consulta somas, nunca linhas. Conversa pela entrada e saída padrão."""
+    from portaria.cortina.servidor import Cortina, criar
+
+    limite = config.limite_cortina()
+    if not limite:
+        raise ErroUso("PORTARIA_MCP_LIMITE precisa ser um número maior que zero.")
+    if not config.pasta_contratos().is_dir():
+        raise ErroUso(f"Pasta de contratos não encontrada: {config.pasta_contratos().absolute()}")
+    cortina = Cortina(config.banco_cortina(), config.pasta_contratos(), limite, config.log_cortina())
+    criar(cortina).run("stdio")
+
+
 def main(argumentos: Sequence[str] | None = None) -> None:
     for fluxo in (sys.stdout, sys.stderr):
         if hasattr(fluxo, "reconfigure"):

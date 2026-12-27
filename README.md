@@ -81,6 +81,13 @@ As 14 erradas da terceira linha são nomes como "Padaria Bela Vista II", postos 
 linha também é armadilha e fica no fim da fila. No total, 45 dos 56 repetidos foram achados: escapam abreviações como
 "Pad. Bela Vista". São dados inventados; em um cadastro real os números serão outros.
 
+### Um agente de IA pergunta sem ver as linhas (v1.4)
+
+`portaria mcp` abre um servidor MCP com `listar_datasets`, `perfil` e `agregar`. O agente recebe somas de grupos com 10
+registros ou mais, nunca linhas, e não escreve SQL. Perguntado sobre vendas por mês, ele recebe `2026-10: 1154488.66`.
+Perguntado por CNPJ, recebe uma recusa. Agregado não é garantia de anonimato: o que protege e o que não protege está em
+[docs/cortina.md](docs/cortina.md).
+
 ## Limites
 
 - As amostras são sintéticas. Os resultados mostram que as regras funcionam, não com que frequência esses
@@ -118,6 +125,7 @@ abre em http://127.0.0.1:8000.
 | `portaria fechar vendas 2026-10` | fotografa o mês; mudança depois disso gera alerta |
 | `portaria comparar 1 2` | explica a diferença entre dois lotes e grava o relatório em cascata |
 | `portaria chaves sugerir\|revisar\|decisoes\|desfazer clientes` | acha clientes repetidos, com decisão humana |
+| `portaria mcp` | servidor para agentes de IA, só com somas |
 | `portaria serve` | página local |
 
 Saída: `0` tudo aceito · `1` há quarentena · `2` lote rejeitado · `3` erro de uso.

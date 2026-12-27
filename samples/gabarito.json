@@ -877,5 +877,31 @@
    "WGBULOYQ",
    "Z9W5VRHF"
   ]
+ },
+ "reenvio_com_falta.csv": {
+  "contrato": "vendas",
+  "status": "ACEITO",
+  "linhas_recebidas": 797,
+  "linhas_em_quarentena": 0,
+  "erros": [],
+  "avisos": [],
+  "estrutura": [],
+  "ausentes": [
+   {
+    "pedido_id": "000104",
+    "item": "3",
+    "valor": 886776
+   },
+   {
+    "pedido_id": "000176",
+    "item": "2",
+    "valor": 465958
+   },
+   {
+    "pedido_id": "000333",
+    "item": "3",
+    "valor": 707480
+   }
+  ]
  }
 }

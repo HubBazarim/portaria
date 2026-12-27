@@ -26,17 +26,27 @@ class Vigia:
 
     def depois(self, banco: Banco, lote_id: int) -> None:
         _registrar(banco, self.contrato, lote_id)
-        for periodo, (fechamento_id, antes) in {
-            p: (i, self._antes[p]) for p, i in _fechados(banco, self.contrato).items()
-        }.items():
-            depois = _estado(banco, self.contrato, periodo)
+        self.conferir(banco, lote_id)
+
+    def conferir(self, banco: Banco, lote_id: int) -> None:
+        """Grava o que mudou nos períodos fechados. Mudança desfeita apaga o alerta."""
+        for periodo, fechamento_id in _fechados(banco, self.contrato).items():
+            antes, depois = self._antes[periodo], _estado(banco, self.contrato, periodo)
             fechado = _do_fechamento(banco, fechamento_id)
-            mudou = [c for c in sorted(antes.keys() | depois.keys()) if antes.get(c, 0) != depois.get(c, 0)]
-            banco.varios(
-                "INSERT INTO alerta (lote_id, periodo, grupo, metrica, fechado, antes, depois) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                [(lote_id, periodo, *c, fechado.get(c, 0), antes.get(c, 0), depois.get(c, 0)) for c in mudou],
-            )
+            for c in sorted(antes.keys() | depois.keys()):
+                if antes.get(c, 0) == depois.get(c, 0):
+                    continue
+                onde = (lote_id, periodo, *c)
+                filtro = "WHERE lote_id = ? AND periodo = ? AND grupo = ? AND metrica = ?"
+                anterior = banco.consultar(f"SELECT antes FROM alerta {filtro}", onde)
+                inicio = anterior[0]["antes"] if anterior else antes.get(c, 0)
+                banco.executar(f"DELETE FROM alerta {filtro}", onde)
+                if inicio != depois.get(c, 0):
+                    banco.executar(
+                        "INSERT INTO alerta (lote_id, periodo, grupo, metrica, fechado, antes, depois) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (*onde, fechado.get(c, 0), inicio, depois.get(c, 0)),
+                    )
 
 
 def fechar(banco: Banco, contrato: Contrato, periodo: str, *, refazer: bool = False) -> Numeros:
@@ -94,12 +104,12 @@ def _registrar(banco: Banco, contrato: Contrato, lote_id: int) -> None:
 def _estado(banco: Banco, contrato: Contrato, periodo: str) -> Numeros:
     """Números de um período na visão atual, já com reenvios resolvidos."""
     origem = visao(contrato.contrato)
-    return _somar(banco, contrato, origem, f"{_mes(banco, contrato, origem)} = ?", (periodo,)).get(
+    return _somar(banco, contrato, origem, f"{expressao_mes(banco, contrato, origem)} = ?", (periodo,)).get(
         periodo, {}
     )
 
 
-def _mes(banco: Banco, contrato: Contrato, origem: str) -> str:
+def expressao_mes(banco: Banco, contrato: Contrato, origem: str) -> str:
     if not contrato.periodo:
         return "''"
     coluna = f'"{contrato.periodo.coluna}"'
@@ -115,7 +125,7 @@ def _mes(banco: Banco, contrato: Contrato, origem: str) -> str:
 def _somar(banco: Banco, contrato: Contrato, origem: str, filtro: str, valores: tuple) -> dict[str, Numeros]:
     conciliacao = contrato.conciliacao
     soma = f'SUM(COALESCE("{coluna_fisica(contrato, conciliacao.valor)}", 0))' if conciliacao else "NULL"
-    mes = _mes(banco, contrato, origem)
+    mes = expressao_mes(banco, contrato, origem)
     saida: dict[str, Numeros] = {}
     for grupo in [None, *(conciliacao.grupos if conciliacao else [])]:
         rotulo = f"COALESCE(CAST(\"{coluna_fisica(contrato, grupo)}\" AS TEXT), '(vazio)')" if grupo else "''"

@@ -6,7 +6,9 @@
 <h1 class="{{ d.status }}">{{ d.titulo }}</h1>
 <p class="sub">{{ d.arquivo }} · {{ d.recebido_em | data_br }} · contrato {{ d.contrato }} v{{ d.versao }}
 {% if d.lote_id %}· lote {{ d.lote_id }}{% else %}· prévia, nada foi gravado{% endif %}</p>
-{% if d.reenvio %}<p><strong>Este arquivo já tinha entrado.</strong> Nada foi gravado de novo; abaixo está o registro original.</p>{% endif %}
+{% if d.reenvio %}<p><strong>Este arquivo já tinha entrado.</strong> Nada foi gravado de novo; abaixo está o registro original.</p>
+{% if d.superadas %}<p class="COM_QUARENTENA"><strong>{{ d.superadas | milhar }} linhas dele têm versão mais nova ou foram retiradas.</strong>
+É a mais nova que vale. Para voltar a este arquivo, envie de novo e marque "Fazer valer de novo".</p>{% endif %}{% endif %}
 <p class="conta">
   <span><b>{{ d.recebidas | milhar }}</b>recebidas</span><span class="sinal">=</span>
   <span><b>{{ d.aceitas | milhar }}</b>aceitas</span><span class="sinal">+</span>
@@ -23,6 +25,19 @@
 <thead><tr><th>Período</th><th>Grupo</th><th>Medida</th><th class="n">No fechamento</th><th class="n">Antes</th><th class="n">Depois</th><th class="n">Diferença</th></tr></thead>
 <tbody>{% for a in d.alertas %}<tr><td>{{ a.periodo }}</td><td>{{ a.grupo or "Total" }}</td><td>{{ "valor" if a.metrica == "soma_centavos" else "linhas" }}</td><td class="n">{{ a.fechado | medida(a.metrica) }}</td><td class="n">{{ a.antes | medida(a.metrica) }}</td><td class="n">{{ a.depois | medida(a.metrica) }}</td><td class="n">{{ (a.depois - a.antes) | medida(a.metrica) }}</td></tr>
 {% endfor %}</tbody></table></div>
+{% endif %}
+{% if d.faltas %}
+<h2 id="faltas" class="COM_QUARENTENA">Vieram antes e não estão neste arquivo</h2>
+<p class="sub">Faltar não prova cancelamento. Confirme com quem enviou; a retirada pode ser desfeita.{% if d.erros %} Este arquivo tem linhas em quarentena: veja se não são elas.{% endif %}</p>
+{% for f in d.faltas %}
+<section class="falta">
+<p><strong>{{ f.periodo or "Todo o arquivo" }}</strong>: faltaram {{ f.faltaram | milhar }}, vieram {{ f.vieram | milhar }}{% if f.valor is not none %} · {{ f.valor | reais }}{% endif %} · {{ "fora do total" if f.retiradas == f.faltaram else "ainda no total" }}</p>
+{% if f.parcial %}<p class="COM_QUARENTENA">Faltou mais do que veio: o arquivo parece incompleto.</p>{% endif %}
+<details><summary>Ver as linhas</summary><ul>{% for x in f.linhas[:200] %}<li>{{ x.chave }}{% if x.valor is not none %} · {{ x.valor | reais }}{% endif %}</li>{% endfor %}</ul>{% if f.faltaram > 200 %}<p class="sub">Mostrando 200 de {{ f.faltaram | milhar }}.</p>{% endif %}</details>
+{% if web is defined %}<form method="post" action="/lotes/{{ d.lote_id }}/ausentes"><input type="hidden" name="periodo" value="{{ f.periodo }}">
+{% if f.retiradas == f.faltaram %}<button name="acao" value="devolver">Devolver ao total</button>{% else %}<button name="acao" value="retirar">Foram canceladas: retirar do total</button>{% endif %}</form>{% endif %}
+</section>
+{% endfor %}
 {% endif %}
 {% if d.estrutura %}
 <h2>Por que foi recusado</h2>

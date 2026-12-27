@@ -224,6 +224,19 @@ def _reenvio(vendas: list[dict]) -> tuple[bytes, dict]:
     return _csv([CABECALHO, *(_texto(v) for v in novas)], ";", "utf-8-sig"), ficha
 
 
+def _reenvio_com_falta(vendas: list[dict]) -> tuple[bytes, dict]:
+    """O arquivo limpo de novo, sem três vendas de outubro. Ninguém avisou se foram canceladas."""
+    outubro = [i for i, v in enumerate(vendas) if v["data_venda"].strftime("%Y-%m") == "2026-10"]
+    fora = [outubro[k] for k in (5, 60, 200)]
+    ausentes = [
+        {"pedido_id": vendas[i]["pedido_id"], "item": vendas[i]["item"], "valor": vendas[i]["valor"]}
+        for i in fora
+    ]
+    ficam = [_texto(v) for i, v in enumerate(vendas) if i not in fora]
+    ficha = _ficha(len(ficam), "ACEITO") | {"ausentes": ausentes}
+    return _csv([CABECALHO, *ficam], ";", "utf-8-sig"), ficha
+
+
 RAMOS = [
     "Padaria",
     "Mercearia",
@@ -368,6 +381,7 @@ def gerar(semente: int = SEMENTE) -> dict[str, bytes]:
     arquivos["excel_numerico.xlsx"], gabarito["excel_numerico.xlsx"] = _excel(vendas[:120])
     arquivos["reenvio_alterado.csv"], gabarito["reenvio_alterado.csv"] = _reenvio(vendas)
     arquivos["clientes.csv"], gabarito["clientes.csv"] = _clientes_rotulados(rnd)
+    arquivos["reenvio_com_falta.csv"], gabarito["reenvio_com_falta.csv"] = _reenvio_com_falta(vendas)
     arquivos["gabarito.json"] = (json.dumps(gabarito, ensure_ascii=False, indent=1) + "\n").encode()
     return arquivos
 

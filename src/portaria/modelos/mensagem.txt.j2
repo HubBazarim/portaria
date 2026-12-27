@@ -1,4 +1,7 @@
-{% if d.status == "ACEITO" %}
+{% set totais = d.alertas | rejectattr("grupo") | list %}
+{% if d.status == "ACEITO" and (totais or d.faltas) %}
+Assunto: {{ d.arquivo }}: {{ d.aceitas | milhar }} linhas aceitas, com um ponto a confirmar
+{% elif d.status == "ACEITO" %}
 Assunto: {{ d.arquivo }}: tudo certo, {{ d.aceitas | milhar }} linhas aceitas
 {% elif d.status == "COM_QUARENTENA" %}
 Assunto: {{ d.arquivo }}: {{ d.aceitas | milhar }} linhas aceitas, {{ d.quarentena | milhar }} para corrigir
@@ -13,12 +16,15 @@ Recebemos o arquivo {{ d.arquivo }} em {{ d.recebido_em | data_br }}{% if d.lote
   Recebidas:     {{ d.recebidas | milhar }}
   Aceitas:       {{ d.aceitas | milhar }}
   Em quarentena: {{ d.quarentena | milhar }}
-{% for a in d.alertas if not a.grupo %}
-{% if loop.first %}
+{% if totais or d.faltas %}
 
 Confirme, por favor:
 {% endif %}
+{% for a in totais %}
   - {{ a.periodo }} já estava fechado e este arquivo mudou {{ "o total" if a.metrica == "soma_centavos" else "o número de linhas" }} de {{ a.antes | medida(a.metrica) }} para {{ a.depois | medida(a.metrica) }}. Foi intencional?
+{% endfor %}
+{% for f in d.faltas %}
+  - {{ f | falta }}
 {% endfor %}
 {% if d.estrutura %}
 

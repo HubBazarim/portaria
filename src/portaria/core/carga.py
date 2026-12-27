@@ -15,6 +15,7 @@ class Carga:
     lote_id: int
     status: str
     ja_existia: bool = False
+    superadas: int = 0  # linhas deste lote que envios mais novos já substituíram
 
 
 class Acompanhante(Protocol):
@@ -38,18 +39,30 @@ def coluna_fisica(contrato: Contrato, nome: str) -> str:
     return f"{nome}_centavos" if contrato.colunas[nome].tipo in DINHEIRO else nome
 
 
-def carregar(banco: Banco, resultado: Resultado, acompanhante: Acompanhante | None = None) -> Carga:
+def carregar(
+    banco: Banco, resultado: Resultado, acompanhante: Acompanhante | None = None, *, de_novo: bool = False
+) -> Carga:
+    """`de_novo` só vale quando o mesmo arquivo já entrou e um envio mais novo passou por cima dele."""
     contrato = resultado.contrato
     with banco.transacao():
         existente = banco.consultar(
-            "SELECT id, status FROM lote WHERE contrato = ? AND sha256 = ? AND status <> 'REJEITADO'",
+            "SELECT id, status, aceitas FROM lote WHERE contrato = ? AND sha256 = ? AND status <> 'REJEITADO' "
+            "ORDER BY id DESC",
             (contrato.contrato, resultado.sha256),
         )
         if existente:
-            return Carga(existente[0]["id"], existente[0]["status"], ja_existia=True)
+            anterior = existente[0]
+            valendo = banco.consultar(
+                f'SELECT COUNT(*) AS n FROM "{visao(contrato.contrato)}" WHERE _lote_id = ?',
+                (anterior["id"],),
+            )[0]["n"]
+            superadas = anterior["aceitas"] - valendo
+            if not (de_novo and superadas):
+                return Carga(anterior["id"], anterior["status"], ja_existia=True, superadas=superadas)
         lote_id = banco.executar(
             "INSERT INTO lote (contrato, versao, remetente, arquivo, sha256, recebido_em, linhas_recebidas, "
-            "aceitas, quarentena, valor_retido, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            "aceitas, quarentena, valor_retido, repeticao, status) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
             (
                 contrato.contrato,
                 contrato.versao,
@@ -61,6 +74,7 @@ def carregar(banco: Banco, resultado: Resultado, acompanhante: Acompanhante | No
                 resultado.aceitas,
                 resultado.quarentena,
                 resultado.valor_retido,
+                len(existente),
                 resultado.status,
             ),
         ).fetchone()["id"]
@@ -146,7 +160,9 @@ def _preparar_visao(banco: Banco, contrato: Contrato) -> None:
         iguais = " AND ".join(f"u.{c} = d.{c}" for c in chave)
         juncao = (
             f'JOIN (SELECT {", ".join(chave)}, MAX(_lote_id) AS ultimo FROM "{dados}" GROUP BY {", ".join(chave)}) u '
-            f"ON {iguais} AND d._lote_id = u.ultimo"
+            f"ON {iguais} AND d._lote_id = u.ultimo "
+            "WHERE NOT EXISTS (SELECT 1 FROM ausencia a WHERE a.lote_origem = d._lote_id AND a.linha = d._linha "
+            "AND a.retirada = 1)"
         )
     definicao = f'SELECT {", ".join(colunas)} FROM "{dados}" d {juncao}'
     anterior = banco.consultar("SELECT definicao FROM visao WHERE nome = ?", (nome,))

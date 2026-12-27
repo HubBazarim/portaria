@@ -1,5 +1,6 @@
 """Linha de comando. Saída: 0 tudo aceito, 1 há quarentena, 2 lote rejeitado, 3 erro de uso."""
 
+import socket
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -10,7 +11,7 @@ import typer
 from portaria import config, servico
 from portaria.br.base import ErroValor
 from portaria.br.decimal import converter_dinheiro
-from portaria.cartorio import registro
+from portaria.cartorio import ausencias, registro
 from portaria.chaves import unificacao
 from portaria.concilia import cascata
 from portaria.core import devolutiva, mapeamento, rascunho
@@ -42,6 +43,7 @@ ERROS_DE_USO = (
     ErroBanco,
     ErroValor,
     registro.ErroCartorio,
+    ausencias.ErroAusencia,
     cascata.ErroConciliacao,
     unificacao.ErroChaves,
 )
@@ -94,15 +96,26 @@ def check(
 
 
 @app.command()
-def load(arquivo: ArquivoArg, contrato: ContratoOpt) -> None:
+def load(
+    arquivo: ArquivoArg,
+    contrato: ContratoOpt,
+    de_novo: Annotated[
+        bool, typer.Option(help="Faz um arquivo antigo voltar a valer sobre os mais novos.")
+    ] = False,
+) -> None:
     """Valida, grava no banco e escreve a devolutiva para quem enviou."""
     _, c = _abrir(contrato)
     resultado = validar_arquivo(_existe(arquivo), c)
     with Banco(config.banco()) as banco:
-        recebido = servico.receber(banco, resultado)
+        recebido = servico.receber(banco, resultado, de_novo=de_novo)
     carga, d = recebido.carga, recebido.devolutiva
     if carga.ja_existia:
         typer.echo(f"Este arquivo já entrou como lote {carga.lote_id}. Nada foi gravado de novo.")
+        if carga.superadas:
+            typer.echo(
+                f"ATENÇÃO: {carga.superadas} linhas dele têm versão mais nova ou foram retiradas, e é a mais nova "
+                "que vale. Para voltar a este arquivo, repita com --de-novo."
+            )
     else:
         _resumo(resultado, 5)
         for a in recebido.alertas:
@@ -110,6 +123,12 @@ def load(arquivo: ArquivoArg, contrato: ContratoOpt) -> None:
             typer.echo(
                 f"ALERTA: {a['periodo']} estava fechado e mudou. {a['grupo'] or 'Total'}: {antes} -> {depois}"
             )
+        for f in d.faltas:
+            typer.echo(
+                f"FALTOU em {devolutiva.falta_em_texto(f)}" if f.periodo else devolutiva.falta_em_texto(f)
+            )
+        if d.faltas:
+            typer.echo(f"Se foram canceladas: portaria ausentes {carga.lote_id} --retirar")
         typer.echo(f"Gravado como lote {carga.lote_id}. Devolutiva:")
         for caminho in devolutiva.salvar(d, config.pasta_devolutivas()):
             typer.echo(f"  {caminho}")
@@ -199,6 +218,34 @@ def fechar(
     soma = numeros.get(("", "soma_centavos"))
     total = f", {devolutiva.reais(soma)}" if soma is not None else ""
     typer.echo(f"{periodo} fechado: {numeros['', 'linhas']} linhas{total}.")
+
+
+@app.command()
+def ausentes(
+    lote: Annotated[int, typer.Argument(help="Número do lote.", min=1, max=2**63 - 1)],
+    retirar: Annotated[bool, typer.Option("--retirar", help="Tira do total. Pode ser desfeito.")] = False,
+    devolver: Annotated[bool, typer.Option("--devolver", help="Desfaz a retirada.")] = False,
+    periodo: Annotated[str | None, typer.Option(help="Só um mês, como 2027-01.")] = None,
+) -> None:
+    """Mostra o que veio antes e faltou neste lote. Você decide se sai do total."""
+    if retirar and devolver:
+        raise ErroUso("Escolha --retirar ou --devolver, um dos dois.")
+    with Banco(config.banco()) as banco:
+        c = servico.contrato_do_lote(banco, lote, config.pasta_contratos())
+        if retirar or devolver:
+            mudou = ausencias.decidir(banco, c, lote, retirar=retirar, periodo=periodo)
+            typer.echo(f"{mudou} {'retiradas do' if retirar else 'devolvidas ao'} total.")
+        d = devolutiva.do_banco(banco, lote)
+    faltas = [f for f in d.faltas if periodo in (None, f.periodo)]
+    for f in faltas:
+        typer.echo(devolutiva.falta_em_texto(f))
+        for x in f.linhas:
+            valor = f" | {devolutiva.reais(x['valor'])}" if x["valor"] is not None else ""
+            typer.echo(f"  {x['chave']}{valor} | {'retirada' if x['retirada'] else 'no total'}")
+    if not faltas:
+        typer.echo("Nenhuma linha faltou neste lote.")
+    if retirar or devolver:
+        devolutiva.salvar(d, config.pasta_devolutivas())
 
 
 @app.command()
@@ -298,13 +345,31 @@ def chaves_desfazer(
 
 
 @app.command()
-def serve(porta: Annotated[int, typer.Option(help="Porta local.")] = 8000) -> None:
-    """Abre a página de upload em http://127.0.0.1:8000, visível só nesta máquina."""
+def serve(
+    porta: Annotated[
+        int | None, typer.Option(help="Porta local. Sem ela, usa a primeira livre a partir de 8000.")
+    ] = None,
+) -> None:
+    """Abre a página de upload, visível só nesta máquina. O endereço aparece na tela."""
     import uvicorn
 
     from portaria.web import criar_app
 
-    uvicorn.run(criar_app(), host="127.0.0.1", port=porta, log_level="warning")
+    livre = next((p for p in ([porta] if porta else range(8000, 8020)) if _porta_livre(p)), None)
+    if livre is None:
+        ocupada = f"A porta {porta} já está em uso" if porta else "As portas de 8000 a 8019 estão em uso"
+        raise ErroUso(f"{ocupada} por outro programa. Escolha outra com --porta.")
+    typer.echo(f"Portaria aberta em http://127.0.0.1:{livre}. Para fechar, aperte Ctrl+C.")
+    uvicorn.run(criar_app(), host="127.0.0.1", port=livre, log_level="warning")
+
+
+def _porta_livre(porta: int) -> bool:
+    with socket.socket() as teste:
+        try:
+            teste.bind(("127.0.0.1", porta))
+        except OSError:
+            return False
+        return True
 
 
 def _resumo(r: Resultado, mostrar: int) -> None:

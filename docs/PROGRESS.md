@@ -74,3 +74,7 @@ Usuário PostgreSQL só com `SELECT` na visão: o servidor funciona; `dados_*`, 
 - Corrigido: número de lote gigante na URL derrubava a página com SQLite.
 - Tempo medido de novo com o código final: CSV 4,1 s e XLSX 17,1 s para 100 mil linhas.
 - Não testado: o CI no GitHub (nada foi publicado) e o modo `cloud` com chave real.
+
+### Depois da v1.4: venda que some no reenvio (D10) e porta ocupada
+- 319 testes passam em SQLite e PostgreSQL. Reenvio de 100 mil linhas com 500 a menos: 1,3 s para gravar.
+- `portaria serve` usa a primeira porta livre a partir de 8000 e mostra o endereço.

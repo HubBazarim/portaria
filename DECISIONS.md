@@ -43,11 +43,29 @@ aceita as repetições com aviso, para negócios em que repetir é legítimo.
 Lote rejeitado tem `aceitas = 0` e todas as linhas em quarentena. Assim `recebidas = aceitas +
 quarentena` vale sempre, e o banco recusa um lote que não feche (CHECK).
 
-## D10 · Visão `atual_<contrato>` por chave — padrão, vale você confirmar
-Todo lote fica guardado inteiro. A visão que o Power BI lê mostra, para cada chave, a versão do lote
-mais recente. Consequência: se uma venda **sai** do arquivo no reenvio, ela continua na visão, porque a
-Portaria não tem como saber se o arquivo novo é completo ou parcial. A saída aparece no `comparar`.
-Contrato sem chave não tem como substituir: a visão mostra a soma de todos os lotes.
+## D10 · Venda que some no reenvio — decidida em 27/12/2026, depois de pesquisa
+**Regra.** A venda continua na visão `atual_<contrato>`, mas nunca em silêncio. A Portaria compara os meses que vieram
+no arquivo novo com o que já valia e mostra, no terminal, na página e na mensagem, quais linhas faltaram e quanto
+somam. Uma pessoa decide retirar do total, e a retirada pode ser desfeita. Nenhuma linha é apagada de `dados_*`.
+
+**Por quê.** Faltar no arquivo não prova cancelamento: pode ser um arquivo incompleto. O
+[dbt](https://docs.getdbt.com/reference/resource-configs/hard-deletes) ignora ausências por padrão e só as trata como
+exclusão quando pedem. O [Airbyte](https://docs.airbyte.com/platform/using-airbyte/core-concepts/sync-modes) só troca
+tudo no modo de substituição completa. O
+[Microsoft Entra](https://learn.microsoft.com/en-us/entra/identity/hybrid/connect/how-to-connect-sync-feature-prevent-accidental-deletes)
+para quando há exclusões demais. Na nota fiscal eletrônica, cancelar é um
+[evento registrado](https://www.confaz.fazenda.gov.br/legislacao/ajustes/2005/AJ007_05), não um sumiço.
+
+**O argumento contra.** Se ninguém ler o aviso, uma venda cancelada continua inflando o total. Aceito esse risco porque
+o oposto é pior: um arquivo pela metade apagaria vendas reais sem ninguém notar.
+
+**Detalhes.** Mês que não veio não é tocado. Venda que mudou de mês ou está em quarentena não conta como falta. Venda
+retirada que volta em outro arquivo vale de novo. Em mês fechado, retirar gera o alerta do Cartório. Quem recebe
+arquivos só com novidades usa `politica: { linha_ausente: ignorar }`. Não há retirada automática. Contrato sem chave
+não tem como comparar: a visão mostra a soma de todos os lotes.
+
+**Voltar ao arquivo antigo.** Reenviar a versão 1 depois da 2 dava "já entrou" e deixava valendo a 2. Agora avisa, e
+`--de-novo` (ou a caixa na página) faz a versão antiga valer outra vez.
 
 ## D11 · `.env` com senha para o Docker — padrão
 O compose não sobe sem `POSTGRES_PASSWORD`. Uma senha de exemplo no arquivo seria um segredo no código.

@@ -21,6 +21,32 @@ STATUS = {
 }
 
 
+@dataclass(frozen=True)
+class Falta:
+    """Um período em que linhas de envios anteriores não vieram."""
+
+    periodo: str
+    vieram: int
+    linhas: list[dict]
+
+    @property
+    def faltaram(self) -> int:
+        return len(self.linhas)
+
+    @property
+    def valor(self) -> int | None:
+        valores = [x["valor"] for x in self.linhas if x["valor"] is not None]
+        return sum(valores) if valores else None
+
+    @property
+    def retiradas(self) -> int:
+        return sum(x["retirada"] for x in self.linhas)
+
+    @property
+    def parcial(self) -> bool:
+        return self.faltaram > self.vieram
+
+
 @dataclass
 class Devolutiva:
     arquivo: str
@@ -38,10 +64,20 @@ class Devolutiva:
     erros: list[dict] = field(default_factory=list)
     avisos: list[dict] = field(default_factory=list)
     alertas: list[dict] = field(default_factory=list)
+    ausentes: list[dict] = field(default_factory=list)
+    vieram: dict[str, int] = field(default_factory=dict)  # período -> linhas aceitas neste lote
+    superadas: int = 0
 
     @property
     def titulo(self) -> str:
         return STATUS[self.status]
+
+    @property
+    def faltas(self) -> list[Falta]:
+        por_mes: dict[str, list[dict]] = {}
+        for a in self.ausentes:
+            por_mes.setdefault(a["periodo"], []).append(a)
+        return [Falta(mes, self.vieram.get(mes, 0), linhas) for mes, linhas in por_mes.items()]
 
     @property
     def por_regra(self) -> list[tuple[str, int]]:
@@ -101,6 +137,18 @@ def do_banco(banco: Banco, lote_id: int) -> Devolutiva | None:
             "ORDER BY periodo, grupo, metrica",
             (lote_id,),
         ),
+        ausentes=banco.consultar(
+            "SELECT periodo, chave, valor, retirada FROM ausencia WHERE lote_id = ? "
+            "ORDER BY periodo, lote_origem, linha",
+            (lote_id,),
+        ),
+        vieram={
+            x["periodo"]: x["valor"]
+            for x in banco.consultar(
+                "SELECT periodo, valor FROM registro_lote WHERE lote_id = ? AND grupo = '' AND metrica = 'linhas'",
+                (lote_id,),
+            )
+        },
     )
 
 
@@ -145,8 +193,28 @@ def ambiente(html: bool) -> Environment:
         "reais": reais,
         "sinal": sinal,
         "medida": medida,
+        "falta": falta_em_texto,
     }
     return env
+
+
+def falta_em_texto(f: Falta) -> str:
+    """A mesma frase no terminal e na mensagem para quem enviou."""
+    uma, n = f.faltaram == 1, _milhar(f.faltaram)
+    quais = ", ".join(_plano(x["chave"]) for x in f.linhas[:5]) + (" e outras" if f.faltaram > 5 else "")
+    valor = f" ({reais(f.valor)})" if f.valor is not None else ""
+    frase = (
+        f"{f.periodo}: " * bool(f.periodo)
+        + (f"{n} linha que veio antes não está" if uma else f"{n} linhas que vieram antes não estão")
+        + f" neste arquivo{valor}: {quais}."
+    )
+    if f.retiradas == f.faltaram:
+        return f"{frase} {'Foi retirada' if uma else 'Foram retiradas'} do total."
+    if f.parcial:
+        return (
+            f"{frase} Parece que o arquivo veio incompleto: trouxe {_milhar(f.vieram)}. Nada saiu do total."
+        )
+    return f"{frase} {'Continua' if uma else 'Continuam'} no total até alguém confirmar o cancelamento."
 
 
 def mensagem(d: Devolutiva) -> str:

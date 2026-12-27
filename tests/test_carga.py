@@ -188,10 +188,16 @@ def test_mensagem_de_recusa_nao_diz_que_algo_entrou(samples, vendas):
     assert "Entrou" not in devolutiva.relatorio_html(d)
 
 
-def test_banco_criado_por_versao_antiga_ganha_a_coluna_nova(destino, vendas):
+def test_banco_criado_por_versao_antiga_ganha_as_colunas_novas(destino, vendas):
     with Banco(destino) as antigo:
+        antigo.executar("DROP INDEX lote_unico")
         antigo.executar("ALTER TABLE lote DROP COLUMN valor_retido")
-    with Banco(destino) as novo:
-        assert (
-            carregar(novo, validar_conteudo((CABECALHO + linha("1")).encode(), "a.csv", vendas)).lote_id == 1
+        antigo.executar("ALTER TABLE lote DROP COLUMN repeticao")
+        antigo.executar("DROP TABLE ausencia")
+        antigo.executar(
+            "CREATE UNIQUE INDEX lote_sem_repetir ON lote (contrato, sha256) WHERE status <> 'REJEITADO'"
         )
+    with Banco(destino) as novo:
+        assert carregar(novo, lote(vendas, linha("1"))).lote_id == 1
+        assert carregar(novo, lote(vendas, linha("1", "2,00"))).lote_id == 2
+        assert carregar(novo, lote(vendas, linha("1")), de_novo=True).lote_id == 3

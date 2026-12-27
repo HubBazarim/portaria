@@ -69,6 +69,7 @@ class Politica(_Modelo):
     max_quarentena_pct: float = Field(default=5, ge=0, le=100)
     coluna_extra: Literal["avisar", "rejeitar"] = "avisar"
     chave_repetida: Literal["quarentena", "avisar"] = "quarentena"
+    linha_ausente: Literal["avisar", "ignorar"] = "avisar"  # ignorar: cada arquivo traz só o que é novo
 
 
 class Conciliacao(_Modelo):

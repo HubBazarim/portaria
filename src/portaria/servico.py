@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from portaria.cartorio import ausencias
 from portaria.cartorio.registro import Vigia
 from portaria.core import devolutiva
 from portaria.core.banco import Banco
@@ -22,10 +23,22 @@ class Recebimento:
         return self.devolutiva.alertas
 
 
-def receber(banco: Banco, resultado: Resultado) -> Recebimento:
-    carga = carregar(banco, resultado, Vigia(resultado.contrato))
+class _Cartorio(Vigia):
+    """O que acontece junto de toda carga: vigiar períodos fechados e anotar o que não veio."""
+
+    def __init__(self, resultado: Resultado):
+        super().__init__(resultado.contrato)
+        self._resultado = resultado
+
+    def depois(self, banco: Banco, lote_id: int) -> None:
+        super().depois(banco, lote_id)
+        ausencias.anotar(banco, self.contrato, lote_id, self._resultado)
+
+
+def receber(banco: Banco, resultado: Resultado, *, de_novo: bool = False) -> Recebimento:
+    carga = carregar(banco, resultado, _Cartorio(resultado), de_novo=de_novo)
     d = devolutiva.do_banco(banco, carga.lote_id)
-    d.reenvio = carga.ja_existia
+    d.reenvio, d.superadas = carga.ja_existia, carga.superadas
     return Recebimento(carga, d)
 
 

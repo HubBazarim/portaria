@@ -4,11 +4,12 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, PlainTextResponse, Response
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from pydantic import Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from portaria import config, servico
+from portaria.cartorio import ausencias
 from portaria.concilia.cascata import ErroConciliacao, comparar
 from portaria.core import devolutiva
 from portaria.core.banco import Banco, ErroBanco
@@ -86,6 +87,7 @@ def criar_app() -> FastAPI:
         contrato: Annotated[str, Form()],
         acao: Annotated[Literal["conferir", "gravar"], Form()],
         arquivo: Annotated[UploadFile, File()],
+        de_novo: Annotated[bool, Form()] = False,
     ):
         try:
             c = abrir_contrato(localizar(contrato, config.pasta_contratos()))
@@ -99,7 +101,7 @@ def criar_app() -> FastAPI:
         if acao == "conferir":
             return relatorio(devolutiva.de_resultado(resultado))
         with Banco(config.banco()) as banco:
-            return relatorio(servico.receber(banco, resultado).devolutiva)
+            return relatorio(servico.receber(banco, resultado, de_novo=de_novo).devolutiva)
 
     @app.get("/comparar")
     def comparar_lotes(a: NumeroLote, b: NumeroLote, periodo: str = ""):
@@ -114,6 +116,20 @@ def criar_app() -> FastAPI:
     @app.get("/lotes/{lote_id}")
     def lote(lote_id: NumeroLote):
         return relatorio(buscar(lote_id))
+
+    @app.post("/lotes/{lote_id}/ausentes")
+    def ausentes(
+        lote_id: NumeroLote,
+        acao: Annotated[Literal["retirar", "devolver"], Form()],
+        periodo: Annotated[str, Form()] = "",
+    ):
+        try:
+            with Banco(config.banco()) as banco:
+                c = servico.contrato_do_lote(banco, lote_id, config.pasta_contratos())
+                ausencias.decidir(banco, c, lote_id, retirar=acao == "retirar", periodo=periodo)
+        except (ausencias.ErroAusencia, ErroContrato) as erro:
+            return pagina_inicial(str(erro), 400)
+        return RedirectResponse(f"/lotes/{lote_id}#faltas", 303)
 
     @app.get("/lotes/{lote_id}/mensagem.txt")
     def mensagem(lote_id: NumeroLote):

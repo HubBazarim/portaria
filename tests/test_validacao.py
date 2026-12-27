@@ -13,6 +13,7 @@ ARQUIVOS = [
     "estrutura_quebrada.csv",
     "excel_numerico.xlsx",
     "reenvio_alterado.csv",
+    "reenvio_com_falta.csv",
 ]
 
 MINIMO = """

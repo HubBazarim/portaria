@@ -9,6 +9,7 @@
 <form class="envio" method="post" action="/enviar" enctype="multipart/form-data">
   <label>Contrato<select name="contrato" required>{% for c in contratos %}<option>{{ c }}</option>{% endfor %}</select></label>
   <label>Arquivo CSV ou XLSX<input type="file" name="arquivo" accept=".csv,.xlsx" required></label>
+  <label class="marcar"><input type="checkbox" name="de_novo" value="true">Fazer valer de novo um arquivo antigo</label>
   <div class="botoes"><button class="principal" name="acao" value="conferir">Conferir sem gravar</button>
   <button name="acao" value="gravar">Conferir e gravar</button></div>
 </form>

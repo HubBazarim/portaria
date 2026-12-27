@@ -42,6 +42,17 @@ ALERTA: 2026-10 estava fechado e mudou. Total: R$ 1.154.488,66 -> R$ 1.154.365,2
 Mês aberto não gera alerta. Para ver acontecer: `load samples/limpo.csv`, `fechar vendas 2026-10` e
 `load samples/reenvio_alterado.csv`, sempre com `-c vendas` no `load`.
 
+### A venda que some no reenvio
+
+Faltar no arquivo não prova cancelamento. A Portaria mostra o que não veio, e uma pessoa decide:
+
+```
+FALTOU em 2026-10: 3 linhas que vieram antes não estão neste arquivo (R$ 20.602,14): 000104 / 3, 000176 / 2, 000333 / 3.
+```
+
+`portaria ausentes 2 --retirar` tira do total e `--devolver` desfaz. Para ver acontecer, carregue `samples/limpo.csv` e
+depois `samples/reenvio_com_falta.csv`.
+
 ### Por que os dois totais não batem (v1.2)
 
 `portaria comparar 1 2` explica a diferença entre duas entregas, chave por chave. Com as amostras `limpo.csv` e
@@ -94,7 +105,8 @@ Perguntado por CNPJ, recebe uma recusa. Agregado não é garantia de anonimato: 
   erros acontecem numa empresa real.
 - CNPJ e CPF têm só os dígitos conferidos. A Portaria não consulta a Receita: um CNPJ válido pode não existir.
 - Um valor errado no formato certo (R$ 100 no lugar de R$ 1.000) entra. O contrato pode limitar mínimo e máximo.
-- Se uma venda some do reenvio, ela continua na visão `atual_...` ([D10](DECISIONS.md)).
+- Venda que some do reenvio continua no total até alguém decidir. Se ninguém ler o aviso, um cancelamento passa
+  ([D10](DECISIONS.md)).
 - A unificação de clientes só foi medida em cadastro inventado. A Cortina mostra somas, o que não garante anonimato.
 - A página web não tem login. Ela só atende a própria máquina.
 
@@ -125,6 +137,7 @@ abre em http://127.0.0.1:8000.
 | `portaria mapear arq.csv -c vendas` | sugere o de-para quando o título de uma coluna mudou |
 | `portaria historico vendas` | lotes recebidos |
 | `portaria fechar vendas 2026-10` | fotografa o mês; mudança depois disso gera alerta |
+| `portaria ausentes 2 --retirar` | tira do total o que faltou no reenvio, com `--devolver` para desfazer |
 | `portaria comparar 1 2` | explica a diferença entre dois lotes e grava o relatório em cascata |
 | `portaria chaves sugerir\|revisar\|decisoes\|desfazer clientes` | acha clientes repetidos, com decisão humana |
 | `portaria mcp` | servidor para agentes de IA, só com somas |

@@ -105,3 +105,30 @@ def test_numero_de_lote_absurdo_nao_derruba_a_pagina(cliente, samples, numero):
         assert cliente.get(f"/lotes/{numero}{caminho}").status_code in (404, 422)
     assert cliente.get("/comparar", params={"a": numero, "b": 1}).status_code in (400, 422)
     assert cliente.get("/comparar", params={"a": 1, "b": numero}).status_code in (400, 422)
+
+
+def test_retirar_e_devolver_na_pagina(cliente, samples):
+    enviar(cliente, samples / "limpo.csv")
+    pagina = enviar(cliente, samples / "reenvio_com_falta.csv").text
+    assert "Vieram antes e não estão neste arquivo" in pagina and "retirar do total" in pagina
+    dados = {"acao": "retirar", "periodo": "2026-10"}
+    r = cliente.post("/lotes/2/ausentes", data=dados)
+    assert (r.status_code, "Devolver ao total" in r.text) == (200, True)
+    r = cliente.post("/lotes/2/ausentes", data=dados | {"acao": "devolver"})
+    assert "retirar do total" in r.text
+    assert cliente.post("/lotes/1/ausentes", data=dados).status_code == 400
+    outro_site = cliente.post("/lotes/2/ausentes", data=dados, headers={"origin": "http://exemplo.invalid"})
+    assert outro_site.status_code == 403
+
+
+def test_arquivo_antigo_so_volta_a_valer_se_a_pessoa_marcar(cliente, samples):
+    enviar(cliente, samples / "limpo.csv")
+    assert "versão mais nova" not in enviar(cliente, samples / "limpo.csv").text
+    enviar(cliente, samples / "reenvio_alterado.csv")
+    assert "800 linhas dele têm versão mais nova" in enviar(cliente, samples / "limpo.csv").text
+    r = cliente.post(
+        "/enviar",
+        data={"contrato": "vendas", "acao": "gravar", "de_novo": "true"},
+        files={"arquivo": ("limpo.csv", (samples / "limpo.csv").read_bytes())},
+    )
+    assert "lote 3" in r.text and "já tinha entrado" not in r.text

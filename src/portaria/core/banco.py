@@ -18,10 +18,11 @@ CREATE TABLE IF NOT EXISTS lote (
   aceitas INTEGER NOT NULL,
   quarentena INTEGER NOT NULL,
   valor_retido BIGINT,
+  repeticao INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL CHECK (status IN ('ACEITO', 'COM_QUARENTENA', 'REJEITADO')),
   CHECK (linhas_recebidas = aceitas + quarentena)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS lote_sem_repetir ON lote (contrato, sha256) WHERE status <> 'REJEITADO';
+CREATE UNIQUE INDEX IF NOT EXISTS lote_unico ON lote (contrato, sha256, repeticao) WHERE status <> 'REJEITADO';
 CREATE TABLE IF NOT EXISTS quarentena (
   lote_id BIGINT NOT NULL REFERENCES lote (id),
   linha INTEGER, coluna TEXT NOT NULL, regra TEXT NOT NULL, valor TEXT NOT NULL, mensagem TEXT NOT NULL
@@ -53,6 +54,13 @@ CREATE TABLE IF NOT EXISTS alerta (
   fechado BIGINT NOT NULL, antes BIGINT NOT NULL, depois BIGINT NOT NULL,
   PRIMARY KEY (lote_id, periodo, grupo, metrica)
 );
+CREATE TABLE IF NOT EXISTS ausencia (
+  lote_id BIGINT NOT NULL REFERENCES lote (id), lote_origem BIGINT NOT NULL REFERENCES lote (id),
+  linha INTEGER NOT NULL, periodo TEXT NOT NULL, chave TEXT NOT NULL, valor BIGINT,
+  retirada INTEGER NOT NULL, decidido_em TEXT,
+  PRIMARY KEY (lote_id, lote_origem, linha)
+);
+CREATE INDEX IF NOT EXISTS ausencia_linha ON ausencia (lote_origem, linha);
 CREATE TABLE IF NOT EXISTS sugestao (
   id {id},
   contrato TEXT NOT NULL, origem TEXT NOT NULL, mestre TEXT NOT NULL, regra TEXT NOT NULL, nota INTEGER NOT NULL,
@@ -95,11 +103,19 @@ class Banco:
             with self.transacao():
                 if self.postgres:  # dois processos criando o esquema ao mesmo tempo entram em fila
                     self.executar("SELECT pg_advisory_xact_lock(20261227)")
+                self._atualizar()
                 for comando in _ESQUEMA.format(id=tipo_id).split(";\n"):
                     if comando.strip():
                         self.executar(comando)
-                if "valor_retido" not in self.colunas("lote"):  # banco criado antes da v1.2
-                    self.executar("ALTER TABLE lote ADD COLUMN valor_retido BIGINT")
+
+    def _atualizar(self) -> None:
+        """Banco criado por uma versão antiga ganha as colunas novas, sem perder nada."""
+        existentes = self.colunas("lote")
+        if existentes and "valor_retido" not in existentes:
+            self.executar("ALTER TABLE lote ADD COLUMN valor_retido BIGINT")
+        if existentes and "repeticao" not in existentes:
+            self.executar("ALTER TABLE lote ADD COLUMN repeticao INTEGER NOT NULL DEFAULT 0")
+            self.executar("DROP INDEX IF EXISTS lote_sem_repetir")
 
     @staticmethod
     def _sqlite(destino: str, somente_leitura: bool):

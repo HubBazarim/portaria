@@ -142,3 +142,40 @@ def test_chaves_pela_linha_de_comando(pasta, samples, capsys, monkeypatch):
     assert rodar(capsys, "chaves", "desfazer", "clientes", ultima)[0] == 0
     assert rodar(capsys, "chaves", "desfazer", "clientes", ultima)[0] == 3
     assert rodar(capsys, "chaves", "sugerir", "vendas")[0] == 3
+
+
+def test_serve_desvia_de_porta_ocupada_e_mostra_o_endereco(pasta, capsys, monkeypatch):
+    import socket
+
+    abertas = []
+    monkeypatch.setattr("uvicorn.run", lambda app, **k: abertas.append(k["port"]))
+    monkeypatch.setattr("portaria.cli._porta_livre", lambda p: p != 8000)
+    codigo, texto = rodar(capsys, "serve")
+    assert (codigo, abertas) == (0, [8001])
+    assert "http://127.0.0.1:8001" in texto
+    monkeypatch.undo()
+    with socket.socket() as ocupada:
+        ocupada.bind(("127.0.0.1", 0))
+        ocupada.listen()
+        codigo, texto = rodar(capsys, "serve", "--porta", ocupada.getsockname()[1])
+    assert (codigo, "já está em uso" in texto) == (3, True)
+
+
+def test_falta_no_reenvio_pela_linha_de_comando(pasta, samples, capsys):
+    rodar(capsys, "load", samples / "limpo.csv", "-c", "vendas")
+    codigo, texto = rodar(capsys, "load", samples / "reenvio_com_falta.csv", "-c", "vendas")
+    assert (codigo, "FALTOU em 2026-10: 3 linhas" in texto, "ausentes 2 --retirar" in texto) == (
+        0,
+        True,
+        True,
+    )
+    codigo, texto = rodar(capsys, "ausentes", "2", "--retirar")
+    assert (codigo, "3 retiradas do total" in texto) == (0, True)
+    assert "Foram retiradas" in (pasta / "data/devolutivas/lote_00002.txt").read_text(encoding="utf-8")
+    codigo, texto = rodar(capsys, "load", samples / "limpo.csv", "-c", "vendas")
+    assert (codigo, "--de-novo" in texto) == (0, True)
+    assert "lote 3" in rodar(capsys, "load", samples / "limpo.csv", "-c", "vendas", "--de-novo")[1]
+    assert rodar(capsys, "ausentes", "2", "--devolver")[0] == 0
+    assert "Nenhuma linha faltou" in rodar(capsys, "ausentes", "1")[1]
+    assert rodar(capsys, "ausentes", "1", "--retirar")[0] == 3
+    assert rodar(capsys, "ausentes", "2", "--retirar", "--devolver")[0] == 3

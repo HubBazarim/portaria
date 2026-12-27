@@ -101,6 +101,11 @@ class Contrato(_Modelo):
                 )
             for grupo in self.conciliacao.grupos:
                 self._coluna(grupo, "conciliacao.grupos")
+        for nome, coluna in self.colunas.items():
+            if coluna.tipo in DINHEIRO and f"{nome}_centavos" in self.colunas:
+                raise ValueError(
+                    f"'{nome}_centavos' é o nome que o banco usa para '{nome}'. Renomeie uma delas"
+                )
         donos: dict[str, str] = {}
         for nome, coluna in self.colunas.items():
             for rotulo in {normalizar(r) for r in (nome, *coluna.apelidos)}:

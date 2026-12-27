@@ -1,0 +1,41 @@
+{% extends "base.html.j2" %}
+{% block titulo %}{{ d.titulo }}: {{ d.arquivo }}{% endblock %}
+{% block corpo %}
+{% if web is defined %}<header class="topo"><a href="/">Portaria</a></header>{% endif %}
+<main>
+<h1 class="{{ d.status }}">{{ d.titulo }}</h1>
+<p class="sub">{{ d.arquivo }} · {{ d.recebido_em | data_br }} · contrato {{ d.contrato }} v{{ d.versao }}
+{% if d.lote_id %}· lote {{ d.lote_id }}{% else %}· prévia, nada foi gravado{% endif %}</p>
+{% if d.reenvio %}<p><strong>Este arquivo já tinha entrado.</strong> Nada foi gravado de novo; abaixo está o registro original.</p>{% endif %}
+<p class="conta">
+  <span><b>{{ d.recebidas | milhar }}</b>recebidas</span><span class="sinal">=</span>
+  <span><b>{{ d.aceitas | milhar }}</b>aceitas</span><span class="sinal">+</span>
+  <span><b>{{ d.quarentena | milhar }}</b>em quarentena</span>
+</p>
+{% if web is defined and d.lote_id %}
+<p><a href="/lotes/{{ d.lote_id }}/mensagem.txt">Mensagem para {{ d.remetente }}</a>
+{% if d.erros or d.estrutura %} · <a href="/lotes/{{ d.lote_id }}/quarentena.csv">Quarentena em CSV</a>{% endif %}</p>
+{% endif %}
+{% if d.estrutura %}
+<h2>Por que foi recusado</h2>
+<ul>{% for o in d.estrutura %}<li>{{ o.mensagem }}</li>{% endfor %}</ul>
+{% endif %}
+{% if d.erros %}
+<h2>O que corrigir</h2>
+<p class="sub">{% for regra, n in d.por_regra %}{{ regra }}: {{ n }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+<div class="rola" tabindex="0" role="region" aria-label="Problemas por linha"><table>
+<thead><tr><th class="n">Linha</th><th>Coluna</th><th>Valor recebido</th><th>O que corrigir</th></tr></thead>
+<tbody>{% for o in d.erros[:1000] %}<tr><td class="n">{{ o.linha }}</td><td>{{ o.coluna or "linha toda" }}</td><td><code>{{ o.valor }}</code></td><td>{{ o.mensagem }}</td></tr>
+{% endfor %}</tbody></table></div>
+{% if d.erros | length > 1000 %}<p class="sub">Mostrando 1.000 de {{ d.erros | length | milhar }}. O CSV tem todos.</p>{% endif %}
+{% endif %}
+{% if d.avisos %}
+<h2>{{ "Também notamos" if d.status == "REJEITADO" else "Entrou, mas vale conferir" }}</h2>
+<div class="rola" tabindex="0" role="region" aria-label="Avisos"><table>
+<thead><tr><th class="n">Linha</th><th>Coluna</th><th>Valor recebido</th><th>O que aconteceu</th></tr></thead>
+<tbody>{% for o in d.avisos[:200] %}<tr><td class="n">{{ o.linha or "" }}</td><td>{{ o.coluna }}</td><td><code>{{ o.valor }}</code></td><td>{{ o.mensagem }}</td></tr>
+{% endfor %}</tbody></table></div>
+{% if d.avisos | length > 200 %}<p class="sub">Mostrando 200 de {{ d.avisos | length | milhar }}.</p>{% endif %}
+{% endif %}
+</main>
+{% endblock %}

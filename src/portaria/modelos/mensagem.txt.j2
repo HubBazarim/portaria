@@ -1,0 +1,51 @@
+{% if d.status == "ACEITO" %}
+Assunto: {{ d.arquivo }}: tudo certo, {{ d.aceitas | milhar }} linhas aceitas
+{% elif d.status == "COM_QUARENTENA" %}
+Assunto: {{ d.arquivo }}: {{ d.aceitas | milhar }} linhas aceitas, {{ d.quarentena | milhar }} para corrigir
+{% else %}
+Assunto: {{ d.arquivo }}: arquivo recusado, precisa de correção
+{% endif %}
+
+Olá, {{ d.remetente | plano }}.
+
+Recebemos o arquivo {{ d.arquivo }} em {{ d.recebido_em | data_br }}{% if d.lote_id %} (lote {{ d.lote_id }}){% endif %}.
+
+  Recebidas:     {{ d.recebidas | milhar }}
+  Aceitas:       {{ d.aceitas | milhar }}
+  Em quarentena: {{ d.quarentena | milhar }}
+{% if d.estrutura %}
+
+Por que o arquivo foi recusado:
+{% for o in d.estrutura %}
+  - {{ o.mensagem | plano }}
+{% endfor %}
+{% endif %}
+{% if d.erros %}
+
+O que corrigir:
+{% for o in d.erros[:limite] %}
+  - Linha {{ o.linha }}{% if o.coluna %}, coluna {{ o.coluna }}{% endif %}{% if o.valor %}, veio "{{ o.valor | plano }}"{% endif %}: {{ o.mensagem | plano }}
+{% endfor %}
+{% if d.erros | length > limite %}
+  ... e mais {{ d.erros | length - limite }}. A lista completa está no arquivo de quarentena.
+{% endif %}
+{% endif %}
+{% if d.status != "ACEITO" %}
+
+Como reenviar: corrija na sua planilha e envie o arquivo completo de novo.
+{% if d.status == "COM_QUARENTENA" %}
+As linhas que já entraram não serão contadas em dobro.
+{% endif %}
+{% endif %}
+{% if d.avisos %}
+
+{{ "Também notamos" if d.status == "REJEITADO" else "Entrou, mas vale conferir" }} ({{ d.avisos | length }}):
+{% for o in d.avisos[:20] %}
+  - {% if o.linha %}Linha {{ o.linha }}, coluna {{ o.coluna }}: {% endif %}{{ o.mensagem | plano }}
+{% endfor %}
+{% if d.avisos | length > 20 %}
+  ... e mais {{ d.avisos | length - 20 }}.
+{% endif %}
+{% endif %}
+
+Mensagem automática da Portaria. Nenhum dado seu foi alterado.

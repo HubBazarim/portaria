@@ -1,0 +1,90 @@
+"""Fase 3: página local. Só atende esta máquina e não confia no que recebe."""
+
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+
+from portaria.web import criar_app
+
+
+@pytest.fixture
+def cliente(pasta):
+    return TestClient(criar_app(), base_url="http://127.0.0.1:8000")
+
+
+def enviar(cliente, caminho, acao="gravar", nome=None, contrato="vendas", **extra):
+    return cliente.post(
+        "/enviar",
+        data={"contrato": contrato, "acao": acao},
+        files={"arquivo": (nome or caminho.name, caminho.read_bytes())},
+        **extra,
+    )
+
+
+def test_conferir_nao_grava_e_gravar_grava_uma_vez(cliente, samples):
+    assert "Nenhum arquivo gravado ainda" in cliente.get("/").text
+    r = enviar(cliente, samples / "erros_de_linha.csv", "conferir")
+    assert (r.status_code, "prévia, nada foi gravado" in r.text) == (200, True)
+    assert "Nenhum arquivo gravado ainda" in cliente.get("/").text
+    assert "Aceito em parte" in enviar(cliente, samples / "erros_de_linha.csv").text
+    assert "já tinha entrado" in enviar(cliente, samples / "erros_de_linha.csv").text
+    assert len(re.findall(r'href="/lotes/\d+"', cliente.get("/").text)) == 1
+
+
+def test_lote_tem_relatorio_mensagem_e_csv(cliente, samples):
+    enviar(cliente, samples / "erros_de_linha.csv")
+    assert "O que corrigir" in cliente.get("/lotes/1").text
+    assert cliente.get("/lotes/1/mensagem.txt").text.startswith("Assunto:")
+    csv = cliente.get("/lotes/1/quarentena.csv")
+    assert csv.headers["content-disposition"] == 'attachment; filename="lote_00001_quarentena.csv"'
+    assert cliente.get("/lotes/99").status_code == 404
+
+
+def test_arquivo_recusado_mostra_o_motivo(cliente, samples):
+    r = enviar(cliente, samples / "estrutura_quebrada.csv")
+    assert "Arquivo recusado" in r.text
+    assert "Falta a coluna &#39;cnpj&#39;" in r.text
+
+
+@pytest.mark.parametrize("contrato", ["../../segredo", "nada", "vendas.yaml"])
+def test_contrato_fora_da_pasta_e_recusado(cliente, samples, contrato):
+    assert enviar(cliente, samples / "limpo.csv", contrato=contrato).status_code == 400
+
+
+def test_nome_malicioso_e_so_um_rotulo(cliente, samples, pasta):
+    r = enviar(cliente, samples / "limpo.csv", nome="..\\..\\<img src=x>.csv")
+    assert r.status_code == 200
+    assert "<img" not in r.text
+    assert {p.name for p in pasta.iterdir()} <= {"contracts", "teste.db"}
+
+
+def test_outro_site_nao_consegue_enviar_nem_ler(cliente, samples):
+    assert (
+        enviar(cliente, samples / "limpo.csv", headers={"origin": "https://mau.example"}).status_code == 403
+    )
+    assert enviar(cliente, samples / "limpo.csv", headers={"origin": "null"}).status_code == 403
+    assert (
+        enviar(cliente, samples / "limpo.csv", headers={"origin": "http://127.0.0.1:8000"}).status_code == 200
+    )
+    assert cliente.get("/", headers={"host": "mau.example"}).status_code == 400
+
+
+def test_limites_de_envio_e_cabecalhos(cliente, samples, monkeypatch):
+    assert "script-src" not in cliente.get("/").headers["content-security-policy"]
+    assert cliente.get("/").headers["x-content-type-options"] == "nosniff"
+    assert cliente.post("/enviar", content=iter([b"x"])).status_code == 411
+    monkeypatch.setattr("portaria.web.MAX_CORPO", 1000)
+    assert enviar(cliente, samples / "limpo.csv").status_code == 413
+
+
+def test_serve_so_escuta_nesta_maquina(monkeypatch):
+    import uvicorn
+
+    from portaria import cli
+
+    visto = {}
+    monkeypatch.setattr(uvicorn, "run", lambda app, **k: visto.update(k))
+    with pytest.raises(SystemExit):
+        cli.main(["serve"])
+    assert visto["host"] == "127.0.0.1"

@@ -63,3 +63,21 @@ def test_init_com_excel_e_cabecalho_feio(pasta, samples, capsys):
     assert rodar(capsys, "init", samples / "excel_numerico.xlsx", "--aba", "Vendas")[0] == 0
     c = carregar(pasta / "contracts" / "excel_numerico.yaml")
     assert (c.arquivo.aba, c.colunas["cnpj"].tipo, c.colunas["data_venda"].tipo) == ("Vendas", "cnpj", "data")
+
+
+def test_load_grava_devolve_e_nao_repete(pasta, samples, capsys):
+    codigo, texto = rodar(capsys, "load", samples / "erros_de_linha.csv", "-c", "vendas")
+    assert (codigo, "Gravado como lote 1" in texto) == (1, True)
+    salvos = {p.name for p in (pasta / "data" / "devolutivas").iterdir()}
+    assert salvos == {"lote_00001.txt", "lote_00001.html", "lote_00001_quarentena.csv"}
+    codigo, texto = rodar(capsys, "load", samples / "erros_de_linha.csv", "-c", "vendas")
+    assert (codigo, "já entrou como lote 1" in texto) == (1, True)
+    codigo, texto = rodar(capsys, "historico", "vendas")
+    assert (codigo, texto.count("lote ")) == (0, 1)
+
+
+def test_banco_inacessivel_vira_mensagem_e_nao_rastro_de_erro(pasta, samples, capsys, monkeypatch):
+    (pasta / "arquivo").write_text("x")
+    monkeypatch.setenv("PORTARIA_DB", str(pasta / "arquivo" / "banco.db"))
+    codigo, texto = rodar(capsys, "load", samples / "limpo.csv", "-c", "vendas")
+    assert (codigo, "PORTARIA_DB" in texto, "Traceback" in texto) == (3, True, False)

@@ -20,3 +20,7 @@ def pasta_contratos() -> Path:
 
 def banco() -> str:
     return os.environ.get("PORTARIA_DB") or "data/portaria.db"
+
+
+def pasta_devolutivas() -> Path:
+    return Path(os.environ.get("PORTARIA_DEVOLUTIVAS") or "data/devolutivas")

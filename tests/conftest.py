@@ -37,3 +37,31 @@ def pasta(tmp_path, monkeypatch) -> Path:
     monkeypatch.setenv("PORTARIA_CONTRATOS", str(contratos))
     monkeypatch.setenv("PORTARIA_DB", str(tmp_path / "teste.db"))
     return tmp_path
+
+
+@pytest.fixture(params=["sqlite", pytest.param("postgres", marks=pytest.mark.postgres)])
+def destino(request, tmp_path):
+    """Endereço de um banco vazio. O PostgreSQL usa um esquema descartável por teste."""
+    if request.param == "sqlite":
+        yield str(tmp_path / "banco.db")
+        return
+    url = os.environ.get("PORTARIA_TEST_PG")
+    if not url:
+        pytest.skip("PORTARIA_TEST_PG não definido")
+    import uuid
+
+    import psycopg
+
+    esquema = f"teste_{uuid.uuid4().hex[:12]}"
+    with psycopg.connect(url, autocommit=True) as con:
+        con.execute(f"CREATE SCHEMA {esquema}")
+        yield f"{url}?options=-csearch_path%3D{esquema}"
+        con.execute(f"DROP SCHEMA {esquema} CASCADE")
+
+
+@pytest.fixture
+def banco(destino):
+    from portaria.core.banco import Banco
+
+    with Banco(destino) as aberto:
+        yield aberto

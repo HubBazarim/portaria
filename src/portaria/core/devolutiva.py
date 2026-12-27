@@ -1,0 +1,158 @@
+"""O que volta para quem enviou: mensagem, relatório e CSV. Texto de modelo fixo, sem IA."""
+
+import csv
+import io
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+from jinja2 import Environment, PackageLoader, StrictUndefined
+
+from .banco import Banco
+from .carga import nome_seguro
+from .validacao import Resultado
+
+_LIMITE_MENSAGEM = 100
+STATUS = {
+    "ACEITO": "Arquivo aceito",
+    "COM_QUARENTENA": "Aceito em parte",
+    "REJEITADO": "Arquivo recusado",
+}
+
+
+@dataclass
+class Devolutiva:
+    arquivo: str
+    contrato: str
+    versao: int
+    remetente: str
+    status: str
+    recebidas: int
+    aceitas: int
+    quarentena: int
+    recebido_em: str
+    lote_id: int | None = None
+    reenvio: bool = False
+    estrutura: list[dict] = field(default_factory=list)
+    erros: list[dict] = field(default_factory=list)
+    avisos: list[dict] = field(default_factory=list)
+
+    @property
+    def titulo(self) -> str:
+        return STATUS[self.status]
+
+    @property
+    def por_regra(self) -> list[tuple[str, int]]:
+        return Counter(e["regra"] for e in self.erros).most_common()
+
+
+def de_resultado(r: Resultado) -> Devolutiva:
+    """Prévia, sem gravar."""
+
+    def linhas(itens):
+        return [{c: getattr(o, c) for c in ("linha", "coluna", "regra", "valor", "mensagem")} for o in itens]
+
+    return Devolutiva(
+        arquivo=nome_seguro(r.arquivo),
+        contrato=r.contrato.contrato,
+        versao=r.contrato.versao,
+        remetente=r.contrato.remetente,
+        status=r.status,
+        recebidas=r.recebidas,
+        aceitas=r.aceitas,
+        quarentena=r.quarentena,
+        recebido_em=datetime.now().astimezone().isoformat(timespec="seconds"),
+        estrutura=linhas(o for o in r.estrutura if o.grave),
+        erros=linhas(r.erros),
+        avisos=linhas([*(o for o in r.estrutura if not o.grave), *r.avisos]),
+    )
+
+
+def do_banco(banco: Banco, lote_id: int) -> Devolutiva | None:
+    lote = banco.consultar("SELECT * FROM lote WHERE id = ?", (lote_id,))
+    if not lote:
+        return None
+    campos = "linha, coluna, regra, valor, mensagem"
+    itens = {
+        nome: banco.consultar(
+            f"SELECT {campos} FROM {nome} WHERE lote_id = ? ORDER BY linha, coluna", (lote_id,)
+        )
+        for nome in ("quarentena", "aviso")
+    }
+    dados = lote[0]
+    return Devolutiva(
+        arquivo=dados["arquivo"],
+        contrato=dados["contrato"],
+        versao=dados["versao"],
+        remetente=dados["remetente"],
+        status=dados["status"],
+        recebidas=dados["linhas_recebidas"],
+        aceitas=dados["aceitas"],
+        quarentena=dados["quarentena"],
+        recebido_em=dados["recebido_em"],
+        lote_id=lote_id,
+        estrutura=[o for o in itens["quarentena"] if o["linha"] is None],
+        erros=[o for o in itens["quarentena"] if o["linha"] is not None],
+        avisos=sorted(itens["aviso"], key=lambda o: (o["linha"] or 0, o["coluna"])),
+    )
+
+
+def _data_br(iso: str) -> str:
+    return datetime.fromisoformat(iso).strftime("%d/%m/%Y às %H:%M")
+
+
+def _milhar(numero: int) -> str:
+    return f"{numero:,}".replace(",", ".")
+
+
+def _plano(texto: str) -> str:
+    """Uma linha só: valor recebido não pode quebrar o desenho da mensagem."""
+    return " ".join("".join(c if c.isprintable() else " " for c in str(texto)).split())
+
+
+def ambiente(html: bool) -> Environment:
+    env = Environment(
+        loader=PackageLoader("portaria", "modelos"),
+        autoescape=html,  # noqa: S701 - só a mensagem em texto puro fica sem escape
+        undefined=StrictUndefined,
+        trim_blocks=True,
+        lstrip_blocks=True,
+    )
+    env.filters |= {"data_br": _data_br, "milhar": _milhar, "plano": _plano}
+    return env
+
+
+def mensagem(d: Devolutiva) -> str:
+    return ambiente(html=False).get_template("mensagem.txt.j2").render(d=d, limite=_LIMITE_MENSAGEM)
+
+
+def relatorio_html(d: Devolutiva) -> str:
+    return ambiente(html=True).get_template("relatorio.html.j2").render(d=d)
+
+
+def neutralizar(texto: str) -> str:
+    """Impede que o Excel execute como fórmula um texto vindo de fora."""
+    return "'" + texto if texto.lstrip()[:1] in ("=", "+", "-", "@") or texto[:1] in ("\t", "\r") else texto
+
+
+def quarentena_csv(d: Devolutiva) -> str:
+    saida = io.StringIO()
+    escritor = csv.writer(saida, delimiter=";", lineterminator="\r\n")
+    escritor.writerow(["linha", "coluna", "valor recebido", "regra", "o que corrigir"])
+    for o in [*d.estrutura, *d.erros]:
+        campos = (o["linha"] or "", o["coluna"], o["valor"], o["regra"], o["mensagem"])
+        escritor.writerow([neutralizar(str(c)) for c in campos])
+    return "\ufeff" + saida.getvalue()
+
+
+def salvar(d: Devolutiva, pasta: Path) -> list[Path]:
+    """Grava os três arquivos. O nome vem do número do lote, nunca do arquivo recebido."""
+    pasta.mkdir(parents=True, exist_ok=True)
+    base = f"lote_{d.lote_id:05d}"
+    conteudos = {f"{base}.txt": mensagem(d), f"{base}.html": relatorio_html(d)}
+    if d.erros or d.estrutura:
+        conteudos[f"{base}_quarentena.csv"] = quarentena_csv(d)
+    for nome, conteudo in conteudos.items():
+        (pasta / nome).write_text(conteudo, encoding="utf-8", newline="")
+    return [pasta / nome for nome in conteudos]

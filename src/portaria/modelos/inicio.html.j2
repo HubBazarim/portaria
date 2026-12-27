@@ -1,0 +1,24 @@
+{% extends "base.html.j2" %}
+{% block corpo %}
+<header class="topo"><a href="/">Portaria</a></header>
+<main>
+<h1>Conferir um arquivo</h1>
+<p class="sub">Veja o que entraria no banco e o que precisa voltar para quem enviou.</p>
+{% if erro %}<p class="REJEITADO" role="alert"><strong>{{ erro }}</strong></p>{% endif %}
+{% if contratos %}
+<form class="envio" method="post" action="/enviar" enctype="multipart/form-data">
+  <label>Contrato<select name="contrato" required>{% for c in contratos %}<option>{{ c }}</option>{% endfor %}</select></label>
+  <label>Arquivo CSV ou XLSX<input type="file" name="arquivo" accept=".csv,.xlsx" required></label>
+  <div class="botoes"><button class="principal" name="acao" value="conferir">Conferir sem gravar</button>
+  <button name="acao" value="gravar">Conferir e gravar</button></div>
+</form>
+{% else %}<p>Nenhum contrato encontrado. Crie um com <code>portaria init amostra.csv</code>.</p>{% endif %}
+<h2>Últimos lotes</h2>
+{% if lotes %}
+<div class="rola" tabindex="0" role="region" aria-label="Últimos lotes"><table>
+<thead><tr><th class="n">Lote</th><th>Arquivo</th><th>Contrato</th><th>Recebido em</th><th class="n">Recebidas</th><th class="n">Aceitas</th><th class="n">Quarentena</th><th>Situação</th></tr></thead>
+<tbody>{% for l in lotes %}<tr><td class="n"><a href="/lotes/{{ l.id }}">{{ l.id }}</a></td><td>{{ l.arquivo }}</td><td>{{ l.contrato }}</td><td>{{ l.recebido_em | data_br }}</td><td class="n">{{ l.linhas_recebidas | milhar }}</td><td class="n">{{ l.aceitas | milhar }}</td><td class="n">{{ l.quarentena | milhar }}</td><td class="{{ l.status }}">{{ situacoes[l.status] }}</td></tr>
+{% endfor %}</tbody></table></div>
+{% else %}<p class="sub">Nenhum arquivo gravado ainda.</p>{% endif %}
+</main>
+{% endblock %}

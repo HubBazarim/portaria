@@ -42,3 +42,12 @@ aceita as repetições com aviso, para negócios em que repetir é legítimo.
 ## D09 · Conta do lote rejeitado — padrão
 Lote rejeitado tem `aceitas = 0` e todas as linhas em quarentena. Assim `recebidas = aceitas +
 quarentena` vale sempre, e o banco recusa um lote que não feche (CHECK).
+
+## D10 · Visão `atual_<contrato>` por chave — padrão, vale você confirmar
+Todo lote fica guardado inteiro. A visão que o Power BI lê mostra, para cada chave, a versão do lote
+mais recente. Consequência: se uma venda **sai** do arquivo no reenvio, ela continua na visão, porque a
+Portaria não tem como saber se o arquivo novo é completo ou parcial. A saída aparece no `comparar`.
+Contrato sem chave não tem como substituir: a visão mostra a soma de todos os lotes.
+
+## D11 · `.env` com senha para o Docker — padrão
+O compose não sobe sem `POSTGRES_PASSWORD`. Uma senha de exemplo no arquivo seria um segredo no código.

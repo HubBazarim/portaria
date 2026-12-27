@@ -1,0 +1,149 @@
+"""Grava um lote validado, inteiro ou nada. O mesmo arquivo nunca entra duas vezes."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import PureWindowsPath
+
+from .banco import Banco, ErroBanco
+from .contrato import DINHEIRO, Contrato
+from .validacao import Ocorrencia, Resultado
+
+
+@dataclass(frozen=True)
+class Carga:
+    lote_id: int
+    status: str
+    ja_existia: bool = False
+
+
+def tabela(contrato: str) -> str:
+    return f"dados_{contrato}"
+
+
+def visao(contrato: str) -> str:
+    return f"atual_{contrato}"
+
+
+def coluna_fisica(contrato: Contrato, nome: str) -> str:
+    """Dinheiro é gravado em centavos, e o nome da coluna diz isso."""
+    return f"{nome}_centavos" if contrato.colunas[nome].tipo in DINHEIRO else nome
+
+
+def carregar(banco: Banco, resultado: Resultado) -> Carga:
+    contrato = resultado.contrato
+    with banco.transacao():
+        existente = banco.consultar(
+            "SELECT id, status FROM lote WHERE contrato = ? AND sha256 = ? AND status <> 'REJEITADO'",
+            (contrato.contrato, resultado.sha256),
+        )
+        if existente:
+            return Carga(existente[0]["id"], existente[0]["status"], ja_existia=True)
+        lote_id = banco.executar(
+            "INSERT INTO lote (contrato, versao, remetente, arquivo, sha256, recebido_em, linhas_recebidas, "
+            "aceitas, quarentena, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            (
+                contrato.contrato,
+                contrato.versao,
+                contrato.remetente,
+                nome_seguro(resultado.arquivo),
+                resultado.sha256,
+                datetime.now().astimezone().isoformat(timespec="seconds"),
+                resultado.recebidas,
+                resultado.aceitas,
+                resultado.quarentena,
+                resultado.status,
+            ),
+        ).fetchone()["id"]
+        graves = [o for o in resultado.estrutura if o.grave]
+        leves = [o for o in resultado.estrutura if not o.grave]
+        _ocorrencias(banco, "quarentena", lote_id, [*graves, *resultado.erros])
+        _ocorrencias(banco, "aviso", lote_id, [*leves, *resultado.avisos])
+        if resultado.status != "REJEITADO":
+            _preparar_tabela(banco, contrato)
+            _linhas(banco, contrato, lote_id, resultado)
+    return Carga(lote_id, resultado.status)
+
+
+def nome_seguro(nome: str) -> str:
+    """Nome só para exibir: sem pasta e sem caractere de controle. Nunca vira caminho."""
+    return "".join(c for c in PureWindowsPath(nome).name if c.isprintable())[:200] or "sem_nome"
+
+
+def _ocorrencias(banco: Banco, destino: str, lote_id: int, itens: list[Ocorrencia]) -> None:
+    banco.varios(
+        f"INSERT INTO {destino} (lote_id, linha, coluna, regra, valor, mensagem) VALUES (?, ?, ?, ?, ?, ?)",
+        [(lote_id, o.linha, o.coluna, o.regra, o.valor, o.mensagem) for o in itens],
+    )
+
+
+def _linhas(banco: Banco, contrato: Contrato, lote_id: int, resultado: Resultado) -> None:
+    nomes = ", ".join(f'"{coluna_fisica(contrato, n)}"' for n in contrato.colunas)
+    marcas = ", ".join("?" * (len(contrato.colunas) + 2))
+    # Os nomes vêm do contrato, que só aceita [a-z0-9_]; os valores vão por parâmetro.
+    banco.varios(
+        f'INSERT INTO "{tabela(contrato.contrato)}" (_lote_id, _linha, {nomes}) VALUES ({marcas})',
+        ((lote_id, linha.numero, *linha.valores) for linha in resultado.linhas),
+    )
+
+
+def _preparar_tabela(banco: Banco, contrato: Contrato) -> None:
+    nome = tabela(contrato.contrato)
+    numericas = {"inteiro", *DINHEIRO}
+    desejadas = {
+        coluna_fisica(contrato, n): "BIGINT" if c.tipo in numericas else "TEXT"
+        for n, c in contrato.colunas.items()
+    }
+    atuais = banco.colunas(nome)
+    if not atuais:
+        definicao = ", ".join(f'"{n}" {t}' for n, t in desejadas.items())
+        banco.executar(
+            f'CREATE TABLE "{nome}" (_lote_id BIGINT NOT NULL REFERENCES lote (id), '
+            f"_linha INTEGER NOT NULL, {definicao}, PRIMARY KEY (_lote_id, _linha))"
+        )
+    for coluna, tipo in desejadas.items() if atuais else ():
+        if coluna not in atuais:
+            banco.executar(f'ALTER TABLE "{nome}" ADD COLUMN "{coluna}" {tipo}')
+        elif atuais[coluna] != tipo:
+            raise ErroBanco(
+                f"A coluna '{coluna}' já existe em {nome} com outro tipo. Dê outro nome à coluna ou ao contrato."
+            )
+    _preparar_visao(banco, contrato)
+
+
+def _preparar_visao(banco: Banco, contrato: Contrato) -> None:
+    """`atual_<contrato>`: para cada chave, a versão do lote mais recente. É o que o Power BI lê."""
+    dados, nome = tabela(contrato.contrato), visao(contrato.contrato)
+    colunas = ["d._lote_id", "d._linha"]
+    for n, c in contrato.colunas.items():
+        fisica = f'd."{coluna_fisica(contrato, n)}"'
+        if c.tipo in DINHEIRO:
+            reais = f"CAST({fisica} / 100.0 AS NUMERIC(20, 2))" if banco.postgres else f"{fisica} / 100.0"
+            colunas += [fisica, f'{reais} AS "{n}"']
+        elif c.tipo == "data" and banco.postgres:
+            colunas.append(f'CAST({fisica} AS DATE) AS "{n}"')
+        else:
+            colunas.append(fisica)
+    juncao = ""
+    if contrato.chave:
+        chave = [f'"{coluna_fisica(contrato, n)}"' for n in contrato.chave]
+        banco.executar(
+            f'CREATE INDEX IF NOT EXISTS "chave_{contrato.contrato}_{contrato.versao}" ON "{dados}" ({", ".join(chave)})'
+        )
+        iguais = " AND ".join(f"u.{c} = d.{c}" for c in chave)
+        juncao = (
+            f'JOIN (SELECT {", ".join(chave)}, MAX(_lote_id) AS ultimo FROM "{dados}" GROUP BY {", ".join(chave)}) u '
+            f"ON {iguais} AND d._lote_id = u.ultimo"
+        )
+    definicao = f'SELECT {", ".join(colunas)} FROM "{dados}" d {juncao}'
+    anterior = banco.consultar("SELECT definicao FROM visao WHERE nome = ?", (nome,))
+    if anterior and anterior[0]["definicao"] == definicao:
+        return
+    banco.executar(f'DROP VIEW IF EXISTS "{nome}"')
+    banco.executar(f'CREATE VIEW "{nome}" AS {definicao}')
+    banco.executar("DELETE FROM visao WHERE nome = ?", (nome,))
+    banco.executar("INSERT INTO visao (nome, definicao) VALUES (?, ?)", (nome, definicao))
+
+
+def historico(banco: Banco, contrato: str | None = None, limite: int = 50) -> list[dict]:
+    filtro, valores = ("WHERE contrato = ?", (contrato,)) if contrato else ("", ())
+    return banco.consultar(f"SELECT * FROM lote {filtro} ORDER BY id DESC LIMIT ?", (*valores, limite))

@@ -8,7 +8,10 @@ from typing import Annotated
 import typer
 
 from portaria import config
-from portaria.core import rascunho
+from portaria.core import devolutiva, rascunho
+from portaria.core.banco import Banco, ErroBanco
+from portaria.core.carga import carregar as carregar_lote
+from portaria.core.carga import historico as listar_lotes
 from portaria.core.contrato import Contrato, ErroContrato, carregar, ler_texto, localizar, normalizar
 from portaria.core.leitura import ErroLeitura, ler_caminho
 from portaria.core.validacao import Resultado, validar_arquivo
@@ -68,6 +71,51 @@ def check(
     raise typer.Exit(CODIGOS[resultado.status])
 
 
+@app.command()
+def load(arquivo: ArquivoArg, contrato: ContratoOpt) -> None:
+    """Valida, grava no banco e escreve a devolutiva para quem enviou."""
+    _, c = _abrir(contrato)
+    resultado = validar_arquivo(_existe(arquivo), c)
+    with Banco(config.banco()) as banco:
+        carga = carregar_lote(banco, resultado)
+        d = devolutiva.do_banco(banco, carga.lote_id)
+    if carga.ja_existia:
+        typer.echo(f"Este arquivo já entrou como lote {carga.lote_id}. Nada foi gravado de novo.")
+    else:
+        _resumo(resultado, 5)
+        typer.echo(f"Gravado como lote {carga.lote_id}. Devolutiva:")
+        for caminho in devolutiva.salvar(d, config.pasta_devolutivas()):
+            typer.echo(f"  {caminho}")
+    raise typer.Exit(CODIGOS[carga.status])
+
+
+@app.command()
+def historico(
+    contrato: Annotated[str | None, typer.Argument(help="Contrato; sem ele, mostra todos.")] = None,
+) -> None:
+    """Lista os lotes recebidos, do mais novo para o mais antigo."""
+    nome = _abrir(contrato)[1].contrato if contrato else None
+    with Banco(config.banco()) as banco:
+        lotes = listar_lotes(banco, nome)
+    if not lotes:
+        typer.echo("Nenhum lote gravado.")
+    for x in lotes:
+        typer.echo(
+            f"lote {x['id']} | {x['recebido_em'][:16].replace('T', ' ')} | {x['contrato']} v{x['versao']} | {x['status']} | "
+            f"{x['linhas_recebidas']} = {x['aceitas']} + {x['quarentena']} | {x['arquivo']} | {x['sha256'][:12]}"
+        )
+
+
+@app.command()
+def serve(porta: Annotated[int, typer.Option(help="Porta local.")] = 8000) -> None:
+    """Abre a página de upload em http://127.0.0.1:8000, visível só nesta máquina."""
+    import uvicorn
+
+    from portaria.web import criar_app
+
+    uvicorn.run(criar_app(), host="127.0.0.1", port=porta, log_level="warning")
+
+
 def _resumo(r: Resultado, mostrar: int) -> None:
     origem = f"encoding {r.encoding}, separador {r.separador!r}" if r.separador else f"aba {r.aba!r}"
     typer.echo(f"{r.arquivo} | contrato {r.contrato.contrato} v{r.contrato.versao} | {origem}")
@@ -98,7 +146,7 @@ def main(argumentos: Sequence[str] | None = None) -> None:
     except erro_do_typer as erro:
         typer.echo(f"Erro de uso: {erro.format_message()}\nVeja: portaria --help", err=True)
         codigo = 3
-    except (ErroUso, ErroContrato, ErroLeitura) as erro:
+    except (ErroUso, ErroContrato, ErroLeitura, ErroBanco) as erro:
         typer.echo(str(erro), err=True)
         codigo = 3
     except typer.Abort:

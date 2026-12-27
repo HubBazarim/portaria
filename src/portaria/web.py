@@ -1,0 +1,118 @@
+"""Página local de upload e relatórios. `portaria serve` só atende em 127.0.0.1."""
+
+from typing import Annotated, Literal
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, PlainTextResponse, Response
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from portaria import config
+from portaria.core import devolutiva
+from portaria.core.banco import Banco, ErroBanco
+from portaria.core.carga import carregar, historico
+from portaria.core.contrato import ErroContrato, localizar
+from portaria.core.contrato import carregar as abrir_contrato
+from portaria.core.validacao import validar_conteudo
+
+HOSTS = ["127.0.0.1", "localhost"]
+MAX_CORPO = 201 * 1024 * 1024  # um pouco acima do maior max_mb que um contrato aceita
+_CABECALHOS = {
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
+    "base-uri 'none'; frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+}
+
+
+def criar_app() -> FastAPI:
+    app = FastAPI(title="Portaria", docs_url=None, redoc_url=None, openapi_url=None)
+    modelos = devolutiva.ambiente(html=True)
+
+    @app.middleware("http")
+    async def proteger(pedido: Request, seguir):
+        """Outro site aberto no navegador não pode enviar arquivo para cá."""
+        if pedido.method == "POST":
+            origem = pedido.headers.get("origin")
+            if origem and urlsplit(origem).netloc != pedido.headers.get("host"):
+                return PlainTextResponse("Pedido vindo de outro site.", 403)
+            tamanho = pedido.headers.get("content-length", "")
+            if not tamanho.isdigit():
+                return PlainTextResponse("Informe o tamanho do envio.", 411)
+            if int(tamanho) > MAX_CORPO:
+                return PlainTextResponse("Arquivo grande demais.", 413)
+        resposta = await seguir(pedido)
+        resposta.headers.update(_CABECALHOS)
+        return resposta
+
+    # Por fora de tudo: recusa nome de host estranho (ataque de DNS rebinding).
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=HOSTS)
+
+    @app.exception_handler(ErroBanco)
+    async def banco_fora(_: Request, erro: ErroBanco):
+        return PlainTextResponse(str(erro), 503)
+
+    def pagina_inicial(erro: str = "", codigo: int = 200) -> HTMLResponse:
+        with Banco(config.banco()) as banco:
+            lotes = historico(banco, limite=20)
+        contratos = sorted(p.stem for p in config.pasta_contratos().glob("*.yaml"))
+        html = modelos.get_template("inicio.html.j2").render(
+            contratos=contratos, lotes=lotes, erro=erro, situacoes=devolutiva.STATUS
+        )
+        return HTMLResponse(html, codigo)
+
+    def relatorio(d: devolutiva.Devolutiva) -> HTMLResponse:
+        return HTMLResponse(modelos.get_template("relatorio.html.j2").render(d=d, web=True))
+
+    def buscar(lote_id: int) -> devolutiva.Devolutiva:
+        with Banco(config.banco()) as banco:
+            d = devolutiva.do_banco(banco, lote_id)
+        if d is None:
+            raise HTTPException(404, "Lote não encontrado.")
+        return d
+
+    @app.get("/")
+    def inicio():
+        return pagina_inicial()
+
+    @app.post("/enviar")
+    def enviar(
+        contrato: Annotated[str, Form()],
+        acao: Annotated[Literal["conferir", "gravar"], Form()],
+        arquivo: Annotated[UploadFile, File()],
+    ):
+        try:
+            c = abrir_contrato(localizar(contrato, config.pasta_contratos()))
+        except ErroContrato as erro:
+            return pagina_inicial(str(erro), 400)
+        if not arquivo.filename:
+            return pagina_inicial("Escolha um arquivo antes de enviar.", 400)
+        # Lê um byte além do limite: basta para o validador recusar sem guardar o resto.
+        conteudo = arquivo.file.read(int(c.arquivo.max_mb * 1024 * 1024) + 1)
+        resultado = validar_conteudo(conteudo, arquivo.filename, c)
+        if acao == "conferir":
+            return relatorio(devolutiva.de_resultado(resultado))
+        with Banco(config.banco()) as banco:
+            carga = carregar(banco, resultado)
+            d = devolutiva.do_banco(banco, carga.lote_id)
+        d.reenvio = carga.ja_existia
+        return relatorio(d)
+
+    @app.get("/lotes/{lote_id}")
+    def lote(lote_id: int):
+        return relatorio(buscar(lote_id))
+
+    @app.get("/lotes/{lote_id}/mensagem.txt")
+    def mensagem(lote_id: int):
+        return PlainTextResponse(devolutiva.mensagem(buscar(lote_id)))
+
+    @app.get("/lotes/{lote_id}/quarentena.csv")
+    def quarentena(lote_id: int):
+        return Response(
+            devolutiva.quarentena_csv(buscar(lote_id)),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="lote_{lote_id:05d}_quarentena.csv"'},
+        )
+
+    return app

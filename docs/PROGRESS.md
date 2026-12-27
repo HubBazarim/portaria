@@ -5,7 +5,7 @@
 | 0 | Fundação, amostras e gabarito | pronta |
 | 1 | Leitura segura e regras BR | pronta |
 | 2 | Contrato, validação e quarentena | pronta |
-| 3 | Carga, devolutiva e web | |
+| 3 | Carga, devolutiva e web | pronta |
 | 4 | De-para assistido, v1.0 | |
 | 5 | v1.1 Cartório | |
 | 6 | v1.2 Conciliação | |
@@ -29,3 +29,15 @@
 `python -m pytest -q -n auto` → 122 passed. Nos 4 arquivos de amostra, erros e avisos encontrados são exatamente
 os do gabarito (nenhum a mais, nenhum a menos). `portaria check samples/erros_de_linha.csv -c vendas` →
 802 recebidas = 774 aceitas + 28 em quarentena, saída 1.
+
+### Fase 3
+`python -m pytest -q -n auto` → 151 passed, 11 skipped (os 11 de PostgreSQL). Com
+`PORTARIA_TEST_PG` apontando para o contêiner: 11 passed. `docker compose up` sobe página e banco, os dois
+saudáveis; enviar o mesmo arquivo duas vezes pela página manteve um lote só.
+
+`python scripts/medir_tempo.py` (i5-10400F, 16 GB, SQLite, 27/12/2026):
+
+| Formato | Linhas | Validar | Gravar | Total |
+|---|---|---|---|---|
+| CSV | 100.000 | 3,4 s | 0,7 s | 4,1 s |
+| XLSX | 100.000 | 16,4 s | 0,7 s | 17,1 s |

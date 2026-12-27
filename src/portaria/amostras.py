@@ -12,6 +12,7 @@ import json
 import random
 import re
 import sys
+import unicodedata
 import zipfile
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -223,6 +224,95 @@ def _reenvio(vendas: list[dict]) -> tuple[bytes, dict]:
     return _csv([CABECALHO, *(_texto(v) for v in novas)], ";", "utf-8-sig"), ficha
 
 
+RAMOS = [
+    "Padaria",
+    "Mercearia",
+    "Auto Peças",
+    "Farmácia",
+    "Papelaria",
+    "Construtora",
+    "Distribuidora",
+    "Ótica",
+]
+NOMES = [
+    "Estrela do Vale",
+    "São Benedito",
+    "Três Irmãos",
+    "Bela Vista",
+    "Santo Antônio",
+    "Flor do Campo",
+    "Boa Esperança",
+]
+NOMES += [
+    "Nova Aliança",
+    "Pedra Branca",
+    "Sol Nascente",
+    "Água Clara",
+    "Monte Alegre",
+    "Vitória Régia",
+    "Pão Dourado",
+]
+CIDADES = ["São Paulo", "Santos", "Ribeirão Preto", "Goiânia", "Belém", "Vitória", "Maringá", "Florianópolis"]
+
+
+def _sem_acento(texto: str) -> str:
+    return unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
+
+
+def _clientes_rotulados(rnd: random.Random) -> tuple[bytes, dict]:
+    """Cadastro com repetições rotuladas e armadilhas: homônimos, filiais e nomes quase iguais."""
+    nomes = [f"{r} {n}" for r in RAMOS for n in NOMES]
+    rnd.shuffle(nomes)
+    letras = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+    linhas: list[list[str]] = []
+    mesmo, mesma_raiz = [], []
+
+    def base() -> str:
+        return "".join(rnd.choice(ALFABETO) for _ in range(6)) + rnd.choice(letras) + rnd.choice(letras)
+
+    def incluir(cnpj: str, nome: str, cidade: str) -> int:
+        linhas.append([cnpj, nome, cidade])
+        return len(linhas) - 1
+
+    for i, nome in enumerate(nomes):
+        cidade, raiz = rnd.choice(CIDADES), base()
+        matriz = com_dv(raiz + "0001")
+        primeiro = incluir(matriz, f"{nome} Ltda", cidade)
+        caso = i % 8
+        if caso == 0:  # mesmo CNPJ, nome fantasia diferente
+            mesmo.append((primeiro, incluir(matriz, f"Loja {i} {nome.split()[-1]}", cidade)))
+        elif caso == 1:  # filial: mesma raiz, não é o mesmo cadastro
+            incluir(com_dv(raiz + "0002"), f"{nome} Ltda", cidade)
+            mesma_raiz.append(raiz)
+        elif caso == 2:  # sem CNPJ, sem acento, outro tipo de empresa
+            mesmo.append(
+                (primeiro, incluir("", f"{_sem_acento(nome).upper()} ME", _sem_acento(cidade).upper()))
+            )
+        elif caso == 3:  # erro de digitação
+            corte = len(nome) - 3
+            mesmo.append((primeiro, incluir("", nome[:corte] + nome[corte + 1 :], cidade)))
+        elif caso == 4:  # abreviação: difícil de propósito
+            mesmo.append((primeiro, incluir("", f"{nome[:3]}. {nome.split(' ', 1)[1]}", cidade)))
+        elif caso == 5:  # homônimo no mesmo município, outra empresa
+            incluir(com_dv(base() + "0001"), f"{nome} EPP", cidade)
+        elif caso == 6:  # nome quase igual sem CNPJ, outra empresa
+            incluir("", f"{nome} II", cidade)
+        else:  # mesmo nome em outro município
+            incluir(
+                com_dv(base() + "0001"), f"{nome} S/A", CIDADES[(CIDADES.index(cidade) + 1) % len(CIDADES)]
+            )
+    ordem = list(range(len(linhas)))
+    rnd.shuffle(ordem)
+    codigo = {antigo: f"C{novo + 1:04d}" for novo, antigo in enumerate(ordem)}
+    corpo = [[codigo[i], *linhas[i]] for i in ordem]
+    ficha = _ficha(len(corpo), "ACEITO") | {
+        "contrato": "clientes",
+        "mesmo_cliente": sorted(sorted(codigo[i] for i in par) for par in mesmo),
+        "mesma_raiz": sorted(mesma_raiz),
+    }
+    return _csv([["codigo", "cnpj", "razao_social", "municipio"], *corpo], ";", "utf-8-sig"), ficha
+
+
 def _excel(vendas: list[dict]) -> tuple[bytes, dict]:
     """Planilha como o Excel costuma entregar: CNPJ, data e valor como números."""
     livro = Workbook()
@@ -277,6 +367,7 @@ def gerar(semente: int = SEMENTE) -> dict[str, bytes]:
     arquivos["estrutura_quebrada.csv"], gabarito["estrutura_quebrada.csv"] = _estrutura_quebrada(vendas[:50])
     arquivos["excel_numerico.xlsx"], gabarito["excel_numerico.xlsx"] = _excel(vendas[:120])
     arquivos["reenvio_alterado.csv"], gabarito["reenvio_alterado.csv"] = _reenvio(vendas)
+    arquivos["clientes.csv"], gabarito["clientes.csv"] = _clientes_rotulados(rnd)
     arquivos["gabarito.json"] = (json.dumps(gabarito, ensure_ascii=False, indent=1) + "\n").encode()
     return arquivos
 

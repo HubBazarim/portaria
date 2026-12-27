@@ -68,3 +68,11 @@ fechado não repete alerta antigo. Refazer um fechamento guarda o anterior.
 Na mesma chave, primeiro conta o que mudou no valor; o que resta é "fora da janela". "Duplicidade" só vale
 quando os valores são os mesmos e muda apenas quantas vezes aparecem: linha extra com valor novo é "valor
 alterado". Os totais vêm de uma consulta separada da classificação, para que um erro nela apareça como sobra.
+
+## D16 · Splink fora por enquanto — padrão
+Em 224 cadastros, regras e `difflib` resolvem e cada sugestão se explica em uma frase. Splink entra se um cadastro
+real tiver dezenas de milhares de linhas. Municípios com mais de 500 cadastros comparam só nomes iguais.
+
+## D17 · A regra de nome não foi ajustada para acertar a amostra — padrão
+As 14 sugestões erradas por nome parecido são os "II" plantados como armadilha. Excluir "II" levaria a precisão a
+100% no papel, medindo a regra contra a armadilha que ela já conhece. Fica a pessoa decidindo e o número publicado.

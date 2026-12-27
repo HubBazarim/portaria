@@ -76,6 +76,15 @@ class Conciliacao(_Modelo):
     grupos: list[str] = []
 
 
+class Chaves(_Modelo):
+    """Colunas que descrevem o cliente, para achar o mesmo cadastro escrito de formas diferentes."""
+
+    codigo: str
+    cnpj: str
+    nome: str
+    municipio: str
+
+
 class Contrato(_Modelo):
     contrato: Nome
     versao: int = Field(ge=1)
@@ -86,6 +95,7 @@ class Contrato(_Modelo):
     colunas: dict[Nome, Coluna] = Field(min_length=1)
     politica: Politica = Politica()
     conciliacao: Conciliacao | None = None
+    chaves: Chaves | None = None
 
     @model_validator(mode="after")
     def _referencias(self):
@@ -101,6 +111,13 @@ class Contrato(_Modelo):
                 )
             for grupo in self.conciliacao.grupos:
                 self._coluna(grupo, "conciliacao.grupos")
+        if self.chaves:
+            if self.chave != [self.chaves.codigo]:
+                raise ValueError("chaves.codigo precisa ser a única coluna de chave")
+            if self._coluna(self.chaves.cnpj, "chaves").tipo != "cnpj":
+                raise ValueError(f"chaves.cnpj precisa ser do tipo cnpj, e '{self.chaves.cnpj}' não é")
+            for nome in (self.chaves.nome, self.chaves.municipio):
+                self._coluna(nome, "chaves")
         for nome, coluna in self.colunas.items():
             if coluna.tipo in DINHEIRO and f"{nome}_centavos" in self.colunas:
                 raise ValueError(

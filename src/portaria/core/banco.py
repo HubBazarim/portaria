@@ -53,6 +53,23 @@ CREATE TABLE IF NOT EXISTS alerta (
   fechado BIGINT NOT NULL, antes BIGINT NOT NULL, depois BIGINT NOT NULL,
   PRIMARY KEY (lote_id, periodo, grupo, metrica)
 );
+CREATE TABLE IF NOT EXISTS sugestao (
+  id {id},
+  contrato TEXT NOT NULL, origem TEXT NOT NULL, mestre TEXT NOT NULL, regra TEXT NOT NULL, nota INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pendente', 'aprovada', 'recusada')), criada_em TEXT NOT NULL,
+  UNIQUE (contrato, origem, mestre)
+);
+CREATE TABLE IF NOT EXISTS de_para (
+  id {id},
+  contrato TEXT NOT NULL, chave_origem TEXT NOT NULL, chave_mestre TEXT NOT NULL, regra TEXT NOT NULL,
+  decidido_por TEXT NOT NULL, decidido_em TEXT NOT NULL, ativo INTEGER NOT NULL,
+  sugestao_id BIGINT REFERENCES sugestao (id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS de_para_um_ativo ON de_para (contrato, chave_origem) WHERE ativo = 1;
+CREATE TABLE IF NOT EXISTS chave_final (
+  contrato TEXT NOT NULL, chave_origem TEXT NOT NULL, chave_mestre TEXT NOT NULL,
+  PRIMARY KEY (contrato, chave_origem)
+);
 CREATE TABLE IF NOT EXISTS visao (nome TEXT PRIMARY KEY, definicao TEXT NOT NULL);
 """
 

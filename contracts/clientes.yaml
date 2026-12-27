@@ -1,0 +1,14 @@
+contrato: cadastro_clientes
+versao: 1
+remetente: time-comercial
+arquivo: { formatos: [csv, xlsx], max_mb: 20 }
+chave: [codigo]
+colunas:
+  codigo:       { tipo: texto, obrigatorio: true }
+  cnpj:         { tipo: cnpj }
+  razao_social: { tipo: texto, obrigatorio: true }
+  municipio:    { tipo: texto }
+politica:
+  max_quarentena_pct: 5
+  coluna_extra: avisar
+chaves: { codigo: codigo, cnpj: cnpj, nome: razao_social, municipio: municipio }

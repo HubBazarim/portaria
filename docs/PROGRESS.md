@@ -9,12 +9,13 @@
 | 4 | De-para assistido, v1.0 | pronta |
 | 5 | v1.1 Cartório | pronta |
 | 6 | v1.2 Conciliação | pronta |
-| 7 | v1.3 Chaves | |
+| 7 | v1.3 Chaves | pronta |
 | 8 | v1.4 Cortina | |
 
 ## Só você pode fazer
 - [ ] Fase 0: descrever 2 planilhas reais que já viu (só a estrutura) e conversar com alguém do comercial.
 - [ ] Fase 2: conferir 10 linhas de quarentena à mão.
+- [ ] Fase 7: decidir a fila de clientes parecidos quando houver um cadastro real.
 - [ ] Fase 4: revisar o README e gravar o vídeo de 60 a 90 segundos.
 - [ ] Publicar no GitHub (nada foi enviado).
 
@@ -54,3 +55,8 @@ venda de outubro (fechado) e uma de dezembro (aberto): só outubro gera alerta, 
 ### Fase 6 (v1.2)
 `python -m pytest -q -n auto` com `PORTARIA_TEST_PG` → 233 passed. O teste por propriedade (`hypothesis`) gera pares de
 lotes com repetição, valor negativo e mês trocado: a soma das categorias é sempre igual à diferença, em centavos.
+
+### Fase 7 (v1.3)
+`python -m pytest -q -n auto` com `PORTARIA_TEST_PG` → 253 passed. `python scripts/medir_chaves.py`: CNPJ idêntico 14 de
+14; nome e município 14 de 14; nome parecido 17 de 31; mesmo nome com CNPJs diferentes 0 de 14 (armadilha); 45 de 56
+repetidos achados. Pelo terminal: uma união aprovada e desfeita voltou ao estado anterior.

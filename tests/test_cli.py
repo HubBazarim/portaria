@@ -126,3 +126,18 @@ def test_comparar_pela_linha_de_comando(pasta, samples, capsys):
     assert rodar(capsys, "comparar", "1", "2", "--total", "1,00")[0] == 3
     assert rodar(capsys, "comparar", "1", "--total", "mil")[0] == 3
     assert rodar(capsys, "comparar", "1", "99")[0] == 3
+
+
+def test_chaves_pela_linha_de_comando(pasta, samples, capsys, monkeypatch):
+    rodar(capsys, "load", samples / "clientes.csv", "-c", "clientes")
+    codigo, texto = rodar(capsys, "chaves", "sugerir", "clientes")
+    assert (codigo, "unidos por CNPJ idêntico" in texto) == (0, True)
+    respostas = iter(["u", "n", "p", "s"])
+    monkeypatch.setattr("typer.prompt", lambda *a, **k: next(respostas))
+    codigo, texto = rodar(capsys, "chaves", "revisar", "clientes")
+    assert (codigo, "1 unida, 1 recusada" in texto) == (0, True)
+    codigo, texto = rodar(capsys, "chaves", "decisoes", "clientes")
+    ultima = texto.splitlines()[0].split()[1]
+    assert rodar(capsys, "chaves", "desfazer", "clientes", ultima)[0] == 0
+    assert rodar(capsys, "chaves", "desfazer", "clientes", ultima)[0] == 3
+    assert rodar(capsys, "chaves", "sugerir", "vendas")[0] == 3

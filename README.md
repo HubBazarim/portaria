@@ -62,6 +62,25 @@ Diferença: +R$ 376,55
 O que nenhuma categoria explica aparece em "não explicado", nunca é escondido. Contra um total sem detalhe
 (`portaria comparar 1 --total 1.154.488,66`), ela mostra só a diferença e pistas, marcadas como hipóteses.
 
+### O mesmo cliente escrito de formas diferentes (v1.3)
+
+`portaria chaves sugerir clientes` une sozinha só CNPJs idênticos. Matriz e filiais (mesma raiz de 8 posições) são
+agrupadas, sem fundir. Nomes parecidos no mesmo município vão para uma fila, e uma pessoa decide em
+`portaria chaves revisar clientes`. Toda união pode ser desfeita. O Power BI lê o resultado na tabela `chave_final`.
+
+Medido com `python scripts/medir_chaves.py` em 224 cadastros sintéticos rotulados:
+
+| Regra | Quem decide | Certas |
+|---|---|---|
+| CNPJ idêntico | a ferramenta | 14 de 14 |
+| Mesmo nome e município | pessoa | 14 de 14 |
+| Nome parecido no mesmo município | pessoa | 17 de 31 (55%) |
+| Mesmo nome, CNPJs de empresas diferentes | pessoa | 0 de 14 |
+
+As 14 erradas da terceira linha são nomes como "Padaria Bela Vista II", postos na amostra como armadilha. A última
+linha também é armadilha e fica no fim da fila. No total, 45 dos 56 repetidos foram achados: escapam abreviações como
+"Pad. Bela Vista". São dados inventados; em um cadastro real os números serão outros.
+
 ## Limites
 
 - As amostras são sintéticas. Os resultados mostram que as regras funcionam, não com que frequência esses
@@ -98,6 +117,7 @@ abre em http://127.0.0.1:8000.
 | `portaria historico vendas` | lotes recebidos |
 | `portaria fechar vendas 2026-10` | fotografa o mês; mudança depois disso gera alerta |
 | `portaria comparar 1 2` | explica a diferença entre dois lotes e grava o relatório em cascata |
+| `portaria chaves sugerir\|revisar\|decisoes\|desfazer clientes` | acha clientes repetidos, com decisão humana |
 | `portaria serve` | página local |
 
 Saída: `0` tudo aceito · `1` há quarentena · `2` lote rejeitado · `3` erro de uso.

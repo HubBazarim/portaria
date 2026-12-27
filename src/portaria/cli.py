@@ -11,6 +11,7 @@ from portaria import config, servico
 from portaria.br.base import ErroValor
 from portaria.br.decimal import converter_dinheiro
 from portaria.cartorio import registro
+from portaria.chaves import unificacao
 from portaria.concilia import cascata
 from portaria.core import devolutiva, mapeamento, rascunho
 from portaria.core.banco import Banco, ErroBanco
@@ -25,6 +26,8 @@ app = typer.Typer(
     add_completion=False,
     pretty_exceptions_enable=False,  # o rastro enfeitado pode mostrar valores de célula
 )
+app_chaves = typer.Typer(help="Acha o mesmo cliente cadastrado de formas diferentes.", no_args_is_help=True)
+app.add_typer(app_chaves, name="chaves")
 CODIGOS = {"ACEITO": 0, "COM_QUARENTENA": 1, "REJEITADO": 2}
 
 
@@ -40,6 +43,7 @@ ERROS_DE_USO = (
     ErroValor,
     registro.ErroCartorio,
     cascata.ErroConciliacao,
+    unificacao.ErroChaves,
 )
 ArquivoArg = Annotated[Path, typer.Argument(help="CSV ou XLSX recebido.")]
 ContratoOpt = Annotated[str, typer.Option("-c", "--contrato", help="Nome do contrato em contracts/.")]
@@ -221,6 +225,75 @@ def comparar(
     html = devolutiva.ambiente(html=True).get_template("conciliacao.html.j2").render(c=r)
     destino.write_text(html, encoding="utf-8", newline="")
     typer.echo(f"Relatório: {destino}")
+
+
+CadastroArg = Annotated[str, typer.Argument(help="Contrato de cadastro, com a seção chaves.")]
+
+
+@app_chaves.command("sugerir")
+def chaves_sugerir(contrato: CadastroArg) -> None:
+    """Une CNPJs idênticos e põe nomes parecidos na fila de revisão."""
+    _, c = _abrir(contrato)
+    with Banco(config.banco()) as banco:
+        r = unificacao.sugerir(banco, c)
+        fila = len(unificacao.pendentes(banco, c))
+    typer.echo(f"{r.clientes} cadastros: {r.unidos} unidos por CNPJ idêntico, {r.novas} sugestões novas.")
+    typer.echo(f"{len(r.grupos)} grupos de matriz e filiais, mantidos separados.")
+    if r.sem_municipio:
+        typer.echo(f"{r.sem_municipio} cadastros sem município ficaram fora da comparação por nome.")
+    typer.echo(f"{fila} na fila. Decida com: portaria chaves revisar {contrato}")
+
+
+@app_chaves.command("revisar")
+def chaves_revisar(
+    contrato: CadastroArg,
+    por: Annotated[str, typer.Option(help="Quem está decidindo.")] = "analista",
+) -> None:
+    """Mostra os pares um a um para você unir, recusar ou pular."""
+    _, c = _abrir(contrato)
+    unidas = recusadas = 0
+    with Banco(config.banco()) as banco:
+        fila = unificacao.pendentes(banco, c)
+        for i, s in enumerate(fila, start=1):
+            typer.echo(f"\n[{i} de {len(fila)}] {unificacao.REGRAS[s['regra']]} ({s['nota']}%)")
+            for x in (s["cliente_mestre"], s["cliente_origem"]):
+                typer.echo(f"  {x.codigo} | {x.nome} | {x.municipio} | {x.cnpj or 'sem CNPJ'}")
+            resposta = (
+                typer.prompt("[u]nir, [n]ão são o mesmo, [p]ular, [s]air", default="p").strip().lower()[:1]
+            )
+            if resposta == "s":
+                break
+            if resposta in ("u", "n"):
+                decisao = unificacao.decidir(banco, c, s["id"], unir=resposta == "u", por=por)
+                unidas += resposta == "u"
+                recusadas += resposta == "n"
+                if decisao:
+                    typer.echo(f"  Unidos. Para desfazer: portaria chaves desfazer {contrato} {decisao}")
+    typer.echo(f"\n{unidas} unida{'s' * (unidas != 1)}, {recusadas} recusada{'s' * (recusadas != 1)}.")
+
+
+@app_chaves.command("decisoes")
+def chaves_decisoes(contrato: CadastroArg) -> None:
+    """Lista as uniões, da mais nova para a mais antiga."""
+    _, c = _abrir(contrato)
+    with Banco(config.banco()) as banco:
+        for d in unificacao.decisoes(banco, c):
+            situacao = "ativa" if d["ativo"] else "desfeita"
+            typer.echo(
+                f"união {d['id']} | {d['chave_origem']} -> {d['chave_mestre']} | {d['regra']} | "
+                f"{d['decidido_por']} | {d['decidido_em'][:16].replace('T', ' ')} | {situacao}"
+            )
+
+
+@app_chaves.command("desfazer")
+def chaves_desfazer(
+    contrato: CadastroArg, uniao: Annotated[int, typer.Argument(help="Número da união.")]
+) -> None:
+    """Desliga uma união. O histórico fica guardado."""
+    _, c = _abrir(contrato)
+    with Banco(config.banco()) as banco:
+        d = unificacao.desfazer(banco, c, uniao)
+    typer.echo(f"União {uniao} desfeita: {d['chave_origem']} voltou a ser um cadastro separado.")
 
 
 @app.command()

@@ -3,7 +3,7 @@
 | Fase | Entrega | Situação |
 |---|---|---|
 | 0 | Fundação, amostras e gabarito | pronta |
-| 1 | Leitura segura e regras BR | |
+| 1 | Leitura segura e regras BR | pronta |
 | 2 | Contrato, validação e quarentena | |
 | 3 | Carga, devolutiva e web | |
 | 4 | De-para assistido, v1.0 | |
@@ -21,3 +21,6 @@
 ## Registro
 ### Fase 0
 `python -m pytest -q` → 7 passed. `python -m portaria.amostras samples` gera sempre os mesmos bytes.
+
+### Fase 1
+`python -m pytest -q -n auto` → 88 passed. Os três CNPJs da SPEC passam e trocar qualquer dígito verificador invalida.

@@ -24,3 +24,12 @@ lista de dependências.
 ## D05 · Amostras não imitam empresa real — padrão
 CNPJ sorteado pode existir de verdade. Os numéricos usam ordem 98xx (filial de número 9.800 em
 diante) e os demais têm letras.
+
+## D06 · cp1252 entre utf-8-sig e latin-1 — padrão
+A SPEC manda tentar `utf-8-sig` e depois `latin-1`. O Excel em português grava em cp1252, e o latin-1
+transformaria travessão, aspas curvas e euro em caracteres invisíveis, sem erro. Quando o arquivo usa
+essas posições, a leitura registra `cp1252`; nos demais casos continua `latin-1`.
+
+## D07 · Fórmula sem resultado salvo recusa o arquivo — padrão
+Com `data_only=True`, uma fórmula nunca calculada chega vazia. Em coluna opcional ela sumiria sem
+rastro, então o arquivo é recusado com o endereço da célula.

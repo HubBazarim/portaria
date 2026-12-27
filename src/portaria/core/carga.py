@@ -49,7 +49,7 @@ def carregar(banco: Banco, resultado: Resultado, acompanhante: Acompanhante | No
             return Carga(existente[0]["id"], existente[0]["status"], ja_existia=True)
         lote_id = banco.executar(
             "INSERT INTO lote (contrato, versao, remetente, arquivo, sha256, recebido_em, linhas_recebidas, "
-            "aceitas, quarentena, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+            "aceitas, quarentena, valor_retido, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
             (
                 contrato.contrato,
                 contrato.versao,
@@ -60,6 +60,7 @@ def carregar(banco: Banco, resultado: Resultado, acompanhante: Acompanhante | No
                 resultado.recebidas,
                 resultado.aceitas,
                 resultado.quarentena,
+                resultado.valor_retido,
                 resultado.status,
             ),
         ).fetchone()["id"]

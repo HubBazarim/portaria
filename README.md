@@ -42,6 +42,26 @@ ALERTA: 2026-10 estava fechado e mudou. Total: R$ 1.154.488,66 -> R$ 1.154.365,2
 Mês aberto não gera alerta. Para ver acontecer: `load samples/limpo.csv`, `fechar vendas 2026-10` e
 `load samples/reenvio_alterado.csv`, sempre com `-c vendas` no `load`.
 
+### Por que os dois totais não batem (v1.2)
+
+`portaria comparar 1 2` explica a diferença entre duas entregas, chave por chave. Com as amostras `limpo.csv` e
+`reenvio_alterado.csv`:
+
+```
+Lote 1 (limpo.csv): R$ 3.630.055,29
+  saiu: R$ 0,00 (0 chaves)
+  entrou: R$ 0,00 (0 chaves)
+  duplicidade: R$ 0,00 (0 chaves)
+  valor alterado: +R$ 376,55 (2 chaves)
+  fora da janela: R$ 0,00 (0 chaves)
+  não explicado: R$ 0,00
+Lote 2 (reenvio_alterado.csv): R$ 3.630.431,84
+Diferença: +R$ 376,55
+```
+
+O que nenhuma categoria explica aparece em "não explicado", nunca é escondido. Contra um total sem detalhe
+(`portaria comparar 1 --total 1.154.488,66`), ela mostra só a diferença e pistas, marcadas como hipóteses.
+
 ## Limites
 
 - As amostras são sintéticas. Os resultados mostram que as regras funcionam, não com que frequência esses
@@ -77,6 +97,7 @@ abre em http://127.0.0.1:8000.
 | `portaria mapear arq.csv -c vendas` | sugere o de-para quando o título de uma coluna mudou |
 | `portaria historico vendas` | lotes recebidos |
 | `portaria fechar vendas 2026-10` | fotografa o mês; mudança depois disso gera alerta |
+| `portaria comparar 1 2` | explica a diferença entre dois lotes e grava o relatório em cascata |
 | `portaria serve` | página local |
 
 Saída: `0` tudo aceito · `1` há quarentena · `2` lote rejeitado · `3` erro de uso.

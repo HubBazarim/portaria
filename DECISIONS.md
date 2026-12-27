@@ -63,3 +63,8 @@ Usa o mesmo cliente do modo local, sem dependência nova. Não foi testado de ve
 O alerta sai quando *aquele* lote mudou o mês fechado, inclusive quando uma venda sai do mês porque a data
 mudou. Ele traz três números: no fechamento, antes e depois. Carregar um arquivo que não mexe no mês
 fechado não repete alerta antigo. Refazer um fechamento guarda o anterior.
+
+## D15 · Como a conciliação decide a categoria — padrão
+Na mesma chave, primeiro conta o que mudou no valor; o que resta é "fora da janela". "Duplicidade" só vale
+quando os valores são os mesmos e muda apenas quantas vezes aparecem: linha extra com valor novo é "valor
+alterado". Os totais vêm de uma consulta separada da classificação, para que um erro nela apareça como sobra.

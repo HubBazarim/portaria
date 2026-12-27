@@ -36,6 +36,7 @@ def pasta(tmp_path, monkeypatch) -> Path:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("PORTARIA_CONTRATOS", str(contratos))
     monkeypatch.setenv("PORTARIA_DB", str(tmp_path / "teste.db"))
+    monkeypatch.delenv("PORTARIA_DEVOLUTIVAS", raising=False)
     return tmp_path
 
 

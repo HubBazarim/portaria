@@ -112,3 +112,17 @@ def test_fechar_e_alerta_pela_linha_de_comando(pasta, samples, capsys):
     assert rodar(capsys, "fechar", "vendas", "2026-10")[0] == 3
     codigo, texto = rodar(capsys, "load", samples / "reenvio_alterado.csv", "-c", "vendas")
     assert (codigo, "ALERTA: 2026-10" in texto, "ALERTA: 2026-12" in texto) == (0, True, False)
+
+
+def test_comparar_pela_linha_de_comando(pasta, samples, capsys):
+    for nome in ("limpo.csv", "reenvio_alterado.csv"):
+        rodar(capsys, "load", samples / nome, "-c", "vendas")
+    codigo, texto = rodar(capsys, "comparar", "1", "2")
+    assert (codigo, "não explicado: R$ 0,00" in texto) == (0, True)
+    assert (pasta / "data" / "devolutivas" / "comparacao_1_2.html").exists()
+    codigo, texto = rodar(capsys, "comparar", "1", "--total", "1.000,00")
+    assert (codigo, "Hipóteses" in texto or "hipótese" in texto) == (0, True)
+    assert rodar(capsys, "comparar", "1")[0] == 3
+    assert rodar(capsys, "comparar", "1", "2", "--total", "1,00")[0] == 3
+    assert rodar(capsys, "comparar", "1", "--total", "mil")[0] == 3
+    assert rodar(capsys, "comparar", "1", "99")[0] == 3

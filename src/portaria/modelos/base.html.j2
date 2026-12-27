@@ -8,7 +8,8 @@
 :root { color-scheme: light dark;
   --fundo: light-dark(#f6f7f5, #15191a); --folha: light-dark(#fff, #1d2324); --tinta: light-dark(#1c2526, #e6ebea);
   --suave: light-dark(#5b6869, #9fadac); --traco: light-dark(#d9dfdd, #334041); --marca: light-dark(#0f5c56, #6cc5bb);
-  --ok: light-dark(#1e6b3a, #7fd09a); --atencao: light-dark(#8a5300, #f0b860); --recusa: light-dark(#a02a22, #ff9d92); }
+  --ok: light-dark(#1e6b3a, #7fd09a); --atencao: light-dark(#8a5300, #f0b860); --recusa: light-dark(#a02a22, #ff9d92);
+  --sobe: light-dark(#2a78d6, #3987e5); --desce: light-dark(#e34948, #e66767); }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--fundo); color: var(--tinta); font: 16px/1.5 "Segoe UI", system-ui, sans-serif; }
 main { max-width: 1000px; margin: 0 auto; padding: 32px 20px 64px; }
@@ -16,7 +17,7 @@ header.topo { border-bottom: 1px solid var(--traco); background: var(--folha); }
 header.topo a { display: block; max-width: 1000px; margin: 0 auto; padding: 14px 20px; color: var(--marca);
   font-weight: 700; text-decoration: none; letter-spacing: .02em; }
 h1 { font-size: 1.75rem; line-height: 1.2; margin: 0 0 4px; } h2 { font-size: 1.15rem; margin: 36px 0 10px; }
-.sub { color: var(--suave); margin: 0; overflow-wrap: anywhere; }
+.sub { color: var(--suave); margin: 0 0 16px; overflow-wrap: anywhere; }
 .ACEITO { color: var(--ok); } .COM_QUARENTENA { color: var(--atencao); } .REJEITADO { color: var(--recusa); }
 .conta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; margin: 24px 0; padding: 18px 20px;
   background: var(--folha); border: 1px solid var(--traco); border-radius: 8px; }
@@ -28,7 +29,16 @@ th, td { text-align: left; padding: 8px 12px; border-top: 1px solid var(--traco)
 thead th { border-top: 0; color: var(--suave); font-weight: 600; white-space: nowrap; }
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 td code { display: inline-block; min-width: 19ch; font: .9em Consolas, monospace; overflow-wrap: anywhere; }
+td small { display: block; color: var(--suave); } tr.total td { font-weight: 600; background: var(--fundo); }
+.plot { min-width: 260px; width: 40%; } .trilho { position: relative; height: 18px; margin-top: 3px; }
+.trilho i { position: absolute; top: -9px; bottom: -9px; width: 1px; background: var(--suave); }
+.trilho b { position: absolute; top: 0; height: 18px; min-width: 2px; border-radius: 3px; }
+.sobe { background: var(--sobe); } .desce { background: var(--desce); }
+.legenda { margin-top: 8px; font-size: .9rem; } .legenda b { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin: 0 4px 0 10px; }
 ul { padding-left: 20px; } a { color: var(--marca); }
+form.linha { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 12px 0; }
+form.linha input { font: inherit; padding: 8px; width: 9rem; border: 1px solid var(--traco); border-radius: 6px;
+  background: var(--fundo); color: inherit; }
 form.envio { display: grid; gap: 16px; max-width: 520px; margin: 24px 0; padding: 20px; background: var(--folha);
   border: 1px solid var(--traco); border-radius: 8px; }
 label { display: grid; gap: 6px; font-weight: 600; } select, input[type=file] { font: inherit; padding: 8px;

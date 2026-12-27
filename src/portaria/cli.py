@@ -8,7 +8,10 @@ from typing import Annotated
 import typer
 
 from portaria import config, servico
+from portaria.br.base import ErroValor
+from portaria.br.decimal import converter_dinheiro
 from portaria.cartorio import registro
+from portaria.concilia import cascata
 from portaria.core import devolutiva, mapeamento, rascunho
 from portaria.core.banco import Banco, ErroBanco
 from portaria.core.carga import historico as listar_lotes
@@ -17,16 +20,29 @@ from portaria.core.leitura import ErroLeitura, Planilha, ler_caminho
 from portaria.core.validacao import Resultado, validar_arquivo
 
 app = typer.Typer(
-    help="Portaria: confere arquivos antes de entrarem no banco.", no_args_is_help=True, add_completion=False
+    help="Portaria: confere arquivos antes de entrarem no banco.",
+    no_args_is_help=True,
+    add_completion=False,
+    pretty_exceptions_enable=False,  # o rastro enfeitado pode mostrar valores de célula
 )
 CODIGOS = {"ACEITO": 0, "COM_QUARENTENA": 1, "REJEITADO": 2}
-
-ArquivoArg = Annotated[Path, typer.Argument(help="CSV ou XLSX recebido.")]
-ContratoOpt = Annotated[str, typer.Option("-c", "--contrato", help="Nome do contrato em contracts/.")]
 
 
 class ErroUso(Exception):
     """Pedido que não dá para atender. Sai com código 3."""
+
+
+ERROS_DE_USO = (
+    ErroUso,
+    ErroContrato,
+    ErroLeitura,
+    ErroBanco,
+    ErroValor,
+    registro.ErroCartorio,
+    cascata.ErroConciliacao,
+)
+ArquivoArg = Annotated[Path, typer.Argument(help="CSV ou XLSX recebido.")]
+ContratoOpt = Annotated[str, typer.Option("-c", "--contrato", help="Nome do contrato em contracts/.")]
 
 
 def _abrir(referencia: str) -> tuple[Path, Contrato]:
@@ -182,6 +198,32 @@ def fechar(
 
 
 @app.command()
+def comparar(
+    lote_a: Annotated[int, typer.Argument(help="Primeiro lote.")],
+    lote_b: Annotated[int | None, typer.Argument(help="Segundo lote.")] = None,
+    total: Annotated[str | None, typer.Option(help="Total informado por quem enviou, como 1.234,56.")] = None,
+    periodo: Annotated[str | None, typer.Option(help="Compara só um mês, como 2027-01.")] = None,
+) -> None:
+    """Explica a diferença entre dois lotes, ou entre um lote e um total informado."""
+    if (lote_b is None) == (total is None) or (total and periodo):
+        raise ErroUso("Informe o segundo lote (com --periodo, se quiser) ou --total, um dos dois.")
+    with Banco(config.banco()) as banco:
+        c = servico.contrato_do_lote(banco, lote_a, config.pasta_contratos())
+        if total is not None:
+            informado = converter_dinheiro(total.strip(), "br").valor
+            typer.echo(cascata.texto_total(cascata.comparar_total(banco, c, lote_a, informado)))
+            return
+        r = cascata.comparar(banco, c, lote_a, lote_b, periodo)
+    typer.echo(cascata.texto(r))
+    sufixo = f"_{periodo}" if periodo else ""
+    destino = config.pasta_devolutivas() / f"comparacao_{lote_a}_{lote_b}{sufixo}.html"
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    html = devolutiva.ambiente(html=True).get_template("conciliacao.html.j2").render(c=r)
+    destino.write_text(html, encoding="utf-8", newline="")
+    typer.echo(f"Relatório: {destino}")
+
+
+@app.command()
 def serve(porta: Annotated[int, typer.Option(help="Porta local.")] = 8000) -> None:
     """Abre a página de upload em http://127.0.0.1:8000, visível só nesta máquina."""
     import uvicorn
@@ -221,7 +263,7 @@ def main(argumentos: Sequence[str] | None = None) -> None:
     except erro_do_typer as erro:
         typer.echo(f"Erro de uso: {erro.format_message()}\nVeja: portaria --help", err=True)
         codigo = 3
-    except (ErroUso, ErroContrato, ErroLeitura, ErroBanco, registro.ErroCartorio) as erro:
+    except ERROS_DE_USO as erro:
         typer.echo(str(erro), err=True)
         codigo = 3
     except typer.Abort:

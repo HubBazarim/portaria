@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS lote (
   linhas_recebidas INTEGER NOT NULL,
   aceitas INTEGER NOT NULL,
   quarentena INTEGER NOT NULL,
+  valor_retido BIGINT,
   status TEXT NOT NULL CHECK (status IN ('ACEITO', 'COM_QUARENTENA', 'REJEITADO')),
   CHECK (linhas_recebidas = aceitas + quarentena)
 );

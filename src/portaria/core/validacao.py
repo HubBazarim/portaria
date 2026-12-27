@@ -60,6 +60,7 @@ class Resultado:
     recebidas: int = 0
     linhas_em_branco: int = 0
     linhas_com_erro: int = 0
+    valor_retido: int | None = None  # centavos legíveis das linhas em quarentena; pista para a conciliação
     linhas: list[LinhaAceita] = field(default_factory=list)
     erros: list[Ocorrencia] = field(default_factory=list)
     avisos: list[Ocorrencia] = field(default_factory=list)
@@ -125,6 +126,9 @@ def _validar(contrato: Contrato, nome: str, abrir: Callable[[dict], Planilha]) -
     resultado.linhas_com_erro = len(ruins)
     resultado.erros.sort(key=lambda o: o.linha)
     resultado.avisos.sort(key=lambda o: o.linha)
+    if contrato.conciliacao:
+        i = list(contrato.colunas).index(contrato.conciliacao.valor)
+        resultado.valor_retido = sum(x.valores[i] or 0 for x in resultado.linhas if x.numero in ruins)
     limite = contrato.politica.max_quarentena_pct
     if len(ruins) * 100 > limite * resultado.recebidas:
         pct = f"{len(ruins) * 100 / resultado.recebidas:.1f}".replace(".", ",")

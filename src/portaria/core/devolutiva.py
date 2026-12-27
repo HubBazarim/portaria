@@ -117,6 +117,10 @@ def reais(centavos: int) -> str:
     return f"{sinal}R$ {_milhar(abs(centavos) // 100)},{abs(centavos) % 100:02d}"
 
 
+def sinal(centavos: int) -> str:
+    return ("+" if centavos > 0 else "") + reais(centavos)
+
+
 def medida(valor: int, metrica: str) -> str:
     return reais(valor) if metrica == "soma_centavos" else _milhar(valor)
 
@@ -134,7 +138,14 @@ def ambiente(html: bool) -> Environment:
         trim_blocks=True,
         lstrip_blocks=True,
     )
-    env.filters |= {"data_br": _data_br, "milhar": _milhar, "plano": _plano, "reais": reais, "medida": medida}
+    env.filters |= {
+        "data_br": _data_br,
+        "milhar": _milhar,
+        "plano": _plano,
+        "reais": reais,
+        "sinal": sinal,
+        "medida": medida,
+    }
     return env
 
 

@@ -8,7 +8,7 @@
 | 3 | Carga, devolutiva e web | pronta |
 | 4 | De-para assistido, v1.0 | pronta |
 | 5 | v1.1 Cartório | pronta |
-| 6 | v1.2 Conciliação | |
+| 6 | v1.2 Conciliação | pronta |
 | 7 | v1.3 Chaves | |
 | 8 | v1.4 Cortina | |
 
@@ -50,3 +50,7 @@ modelo ajuda a achar, e não pode decidir. O modo `cloud` (Ollama Cloud) só foi
 ### Fase 5 (v1.1)
 `python -m pytest -q -n auto` com `PORTARIA_TEST_PG` → 208 passed (SQLite e PostgreSQL). O reenvio de amostra altera uma
 venda de outubro (fechado) e uma de dezembro (aberto): só outubro gera alerta, com período, grupo, antes e depois.
+
+### Fase 6 (v1.2)
+`python -m pytest -q -n auto` com `PORTARIA_TEST_PG` → 233 passed. O teste por propriedade (`hypothesis`) gera pares de
+lotes com repetição, valor negativo e mês trocado: a soma das categorias é sempre igual à diferença, em centavos.

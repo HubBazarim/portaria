@@ -88,3 +88,11 @@ def test_serve_so_escuta_nesta_maquina(monkeypatch):
     with pytest.raises(SystemExit):
         cli.main(["serve"])
     assert visto["host"] == "127.0.0.1"
+
+
+def test_comparar_na_pagina(cliente, samples):
+    enviar(cliente, samples / "limpo.csv")
+    enviar(cliente, samples / "reenvio_alterado.csv")
+    r = cliente.get("/comparar", params={"a": 1, "b": 2})
+    assert (r.status_code, "Lote 1 e lote 2" in r.text) == (200, True)
+    assert cliente.get("/comparar", params={"a": 1, "b": 9}).status_code == 400

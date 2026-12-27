@@ -8,6 +8,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from portaria import config, servico
+from portaria.concilia.cascata import ErroConciliacao, comparar
 from portaria.core import devolutiva
 from portaria.core.banco import Banco, ErroBanco
 from portaria.core.carga import historico
@@ -95,6 +96,16 @@ def criar_app() -> FastAPI:
             return relatorio(devolutiva.de_resultado(resultado))
         with Banco(config.banco()) as banco:
             return relatorio(servico.receber(banco, resultado).devolutiva)
+
+    @app.get("/comparar")
+    def comparar_lotes(a: int, b: int, periodo: str = ""):
+        try:
+            with Banco(config.banco()) as banco:
+                contrato = servico.contrato_do_lote(banco, a, config.pasta_contratos())
+                c = comparar(banco, contrato, a, b, periodo or None)
+        except (ErroConciliacao, ErroContrato) as erro:
+            return pagina_inicial(str(erro), 400)
+        return HTMLResponse(modelos.get_template("conciliacao.html.j2").render(c=c, web=True))
 
     @app.get("/lotes/{lote_id}")
     def lote(lote_id: int):

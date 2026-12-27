@@ -96,3 +96,12 @@ def test_comparar_na_pagina(cliente, samples):
     r = cliente.get("/comparar", params={"a": 1, "b": 2})
     assert (r.status_code, "Lote 1 e lote 2" in r.text) == (200, True)
     assert cliente.get("/comparar", params={"a": 1, "b": 9}).status_code == 400
+
+
+@pytest.mark.parametrize("numero", ["99999999999999999999999", "-1", "0"])
+def test_numero_de_lote_absurdo_nao_derruba_a_pagina(cliente, samples, numero):
+    enviar(cliente, samples / "limpo.csv")
+    for caminho in ("", "/mensagem.txt", "/quarentena.csv"):
+        assert cliente.get(f"/lotes/{numero}{caminho}").status_code in (404, 422)
+    assert cliente.get("/comparar", params={"a": numero, "b": 1}).status_code in (400, 422)
+    assert cliente.get("/comparar", params={"a": 1, "b": numero}).status_code in (400, 422)

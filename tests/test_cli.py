@@ -126,6 +126,7 @@ def test_comparar_pela_linha_de_comando(pasta, samples, capsys):
     assert rodar(capsys, "comparar", "1", "2", "--total", "1,00")[0] == 3
     assert rodar(capsys, "comparar", "1", "--total", "mil")[0] == 3
     assert rodar(capsys, "comparar", "1", "99")[0] == 3
+    assert rodar(capsys, "comparar", "1", "9" * 30)[0] == 3
 
 
 def test_chaves_pela_linha_de_comando(pasta, samples, capsys, monkeypatch):

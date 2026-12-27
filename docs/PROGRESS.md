@@ -17,6 +17,7 @@
 - [ ] Fase 2: conferir 10 linhas de quarentena à mão.
 - [ ] Fase 7: decidir a fila de clientes parecidos quando houver um cadastro real.
 - [ ] Fase 4: revisar o README e gravar o vídeo de 60 a 90 segundos.
+- [ ] Cronometrar quanto você leva para conferir uma planilha sem e com a Portaria (métrica da seção 2).
 - [ ] Publicar no GitHub (nada foi enviado).
 
 ## Registro
@@ -65,3 +66,11 @@ repetidos achados. Pelo terminal: uma união aprovada e desfeita voltou ao estad
 `python -m pytest -q -n auto` com `PORTARIA_TEST_PG` → 283 passed. Um teste abre `python -m portaria mcp` em outro
 processo e conversa pela entrada padrão. Com a proteção quebrada de propósito em três cópias, a bateria falhou nas três.
 Usuário PostgreSQL só com `SELECT` na visão: o servidor funciona; `dados_*`, `quarentena` e `DELETE` são negados.
+
+### Revisão final contra a SPEC
+- Instalação do zero em pasta nova com Python 3.12: ruff limpo, testes verdes, amostras regeradas iguais byte a byte.
+- Com o Python 3.11 a instalação para com aviso. O README agora manda conferir a versão.
+- `docker compose up --build` com um banco criado na v1.0: subiu, ganhou a coluna nova e gravou um lote.
+- Corrigido: número de lote gigante na URL derrubava a página com SQLite.
+- Tempo medido de novo com o código final: CSV 4,1 s e XLSX 17,1 s para 100 mil linhas.
+- Não testado: o CI no GitHub (nada foi publicado) e o modo `cloud` com chave real.

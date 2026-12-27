@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, PlainTextResponse, Response
+from pydantic import Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from portaria import config, servico
@@ -25,6 +26,9 @@ _CABECALHOS = {
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "no-store",
 }
+
+
+NumeroLote = Annotated[int, Field(le=2**63 - 1)]  # o maior inteiro que o SQLite aceita
 
 
 def criar_app() -> FastAPI:
@@ -98,7 +102,7 @@ def criar_app() -> FastAPI:
             return relatorio(servico.receber(banco, resultado).devolutiva)
 
     @app.get("/comparar")
-    def comparar_lotes(a: int, b: int, periodo: str = ""):
+    def comparar_lotes(a: NumeroLote, b: NumeroLote, periodo: str = ""):
         try:
             with Banco(config.banco()) as banco:
                 contrato = servico.contrato_do_lote(banco, a, config.pasta_contratos())
@@ -108,15 +112,15 @@ def criar_app() -> FastAPI:
         return HTMLResponse(modelos.get_template("conciliacao.html.j2").render(c=c, web=True))
 
     @app.get("/lotes/{lote_id}")
-    def lote(lote_id: int):
+    def lote(lote_id: NumeroLote):
         return relatorio(buscar(lote_id))
 
     @app.get("/lotes/{lote_id}/mensagem.txt")
-    def mensagem(lote_id: int):
+    def mensagem(lote_id: NumeroLote):
         return PlainTextResponse(devolutiva.mensagem(buscar(lote_id)))
 
     @app.get("/lotes/{lote_id}/quarentena.csv")
-    def quarentena(lote_id: int):
+    def quarentena(lote_id: NumeroLote):
         return Response(
             devolutiva.quarentena_csv(buscar(lote_id)),
             media_type="text/csv; charset=utf-8",

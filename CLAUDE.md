@@ -2,6 +2,7 @@
 Especificação: docs/SPEC.md. Progresso: docs/PROGRESS.md. Decisões: DECISIONS.md.
 
 ## Comandos
+Precisa de Python 3.12 ou mais novo: confira com `python --version` antes de criar o venv.
 ```
 python -m venv .venv && .venv/Scripts/python -m pip install -c constraints.txt -e ".[dev]"
 python -m pytest -q -n auto | python -m ruff check . | python -m portaria.amostras samples

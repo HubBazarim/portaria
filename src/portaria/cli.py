@@ -203,8 +203,8 @@ def fechar(
 
 @app.command()
 def comparar(
-    lote_a: Annotated[int, typer.Argument(help="Primeiro lote.")],
-    lote_b: Annotated[int | None, typer.Argument(help="Segundo lote.")] = None,
+    lote_a: Annotated[int, typer.Argument(help="Primeiro lote.", min=1, max=2**63 - 1)],
+    lote_b: Annotated[int | None, typer.Argument(help="Segundo lote.", min=1, max=2**63 - 1)] = None,
     total: Annotated[str | None, typer.Option(help="Total informado por quem enviou, como 1.234,56.")] = None,
     periodo: Annotated[str | None, typer.Option(help="Compara só um mês, como 2027-01.")] = None,
 ) -> None:
@@ -287,7 +287,8 @@ def chaves_decisoes(contrato: CadastroArg) -> None:
 
 @app_chaves.command("desfazer")
 def chaves_desfazer(
-    contrato: CadastroArg, uniao: Annotated[int, typer.Argument(help="Número da união.")]
+    contrato: CadastroArg,
+    uniao: Annotated[int, typer.Argument(help="Número da união.", min=1, max=2**63 - 1)],
 ) -> None:
     """Desliga uma união. O histórico fica guardado."""
     _, c = _abrir(contrato)

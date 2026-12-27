@@ -95,11 +95,13 @@ Perguntado por CNPJ, recebe uma recusa. Agregado não é garantia de anonimato: 
 - CNPJ e CPF têm só os dígitos conferidos. A Portaria não consulta a Receita: um CNPJ válido pode não existir.
 - Um valor errado no formato certo (R$ 100 no lugar de R$ 1.000) entra. O contrato pode limitar mínimo e máximo.
 - Se uma venda some do reenvio, ela continua na visão `atual_...` ([D10](DECISIONS.md)).
+- A unificação de clientes só foi medida em cadastro inventado. A Cortina mostra somas, o que não garante anonimato.
 - A página web não tem login. Ela só atende a própria máquina.
 
 ## Como usar
 
-No PowerShell, com Python 3.12:
+No PowerShell, com Python 3.12 ou mais novo. Confira antes com `python --version`: se vier 3.11 ou menos, troque
+`python` na primeira linha pelo caminho completo do 3.12.
 
 ```powershell
 python -m venv .venv

@@ -98,6 +98,8 @@ class Banco:
                 for comando in _ESQUEMA.format(id=tipo_id).split(";\n"):
                     if comando.strip():
                         self.executar(comando)
+                if "valor_retido" not in self.colunas("lote"):  # banco criado antes da v1.2
+                    self.executar("ALTER TABLE lote ADD COLUMN valor_retido BIGINT")
 
     @staticmethod
     def _sqlite(destino: str, somente_leitura: bool):

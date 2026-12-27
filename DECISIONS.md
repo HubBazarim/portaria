@@ -7,7 +7,7 @@ Cada item diz o que mudou em relação à SPEC (ou onde ela deixava em aberto), 
 A SPEC pede WSL, mas a máquina só tem a distro interna do Docker. O projeto roda no Windows e o CI
 testa em Windows e Linux.
 
-## D02 · venv + pip no lugar do uv, por enquanto — padrão
+## D02 · venv + pip no lugar do uv — aceita (27/12/2026)
 O `uv` não está instalado e a instalação não foi autorizada. As versões ficam fixadas em
 `constraints.txt`, que faz o papel do `uv.lock`. O `pyproject.toml` é padrão: migrar depois é rodar
 `uv lock` e trocar os comandos do CI e do CLAUDE.md.
@@ -81,3 +81,7 @@ As 14 sugestões erradas por nome parecido são os "II" plantados como armadilha
 Esconder só os grupos pequenos de cada resposta não basta: total menos os grupos visíveis revela o escondido. Por
 isso toda resposta sai do mesmo cubo, já sem as combinações pequenas. O custo: com muitas dimensões, mais dados ficam
 de fora, e o total pode ser menor que o real. A resposta avisa com `parcial: true`.
+
+## D19 · Exportar em ODCS fica para depois da v1.4 — padrão
+A seção 4 da SPEC pede "se couber" e a seção 11 lista a exportação entre os próximos passos. O contrato tem poucas
+chaves e nomes diretos, então a conversão pode ser feita depois sem mudar o formato atual.

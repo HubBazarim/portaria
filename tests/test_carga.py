@@ -186,3 +186,12 @@ def test_mensagem_de_recusa_nao_diz_que_algo_entrou(samples, vendas):
     d = devolutiva.de_resultado(validar_arquivo(samples / "estrutura_quebrada.csv", vendas))
     assert "Entrou" not in devolutiva.mensagem(d)
     assert "Entrou" not in devolutiva.relatorio_html(d)
+
+
+def test_banco_criado_por_versao_antiga_ganha_a_coluna_nova(destino, vendas):
+    with Banco(destino) as antigo:
+        antigo.executar("ALTER TABLE lote DROP COLUMN valor_retido")
+    with Banco(destino) as novo:
+        assert (
+            carregar(novo, validar_conteudo((CABECALHO + linha("1")).encode(), "a.csv", vendas)).lote_id == 1
+        )

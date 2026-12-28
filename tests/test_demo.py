@@ -96,6 +96,13 @@ def test_nada_alem_da_demonstracao(cliente, caminho):
     assert r.status_code == 404 and "Página não encontrada" in r.text
 
 
+def test_toda_pagina_avisa_que_e_demonstracao_e_leva_ao_programa(cliente):
+    for caminho in ("/", *(f"/planilhas/{c}" for c in CASOS), "/nada"):
+        texto = cliente.get(caminho).text
+        assert "Isto é só uma demonstração." in texto and "projeto acadêmico" in texto
+        assert 'href="https://github.com/HubBazarim/portaria#como-usar"' in texto
+
+
 def test_cpf_nunca_aparece_inteiro(cliente):
     texto = cliente.get("/planilhas/reembolsos").text
     assert "***00" in texto

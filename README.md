@@ -3,6 +3,8 @@
 Confere planilhas e CSVs antes de eles entrarem no banco. O que está certo entra; o que tem erro volta para quem enviou,
 com o motivo em português. Roda no seu computador, com SQLite ou PostgreSQL.
 
+É um projeto acadêmico, gratuito e aberto, feito para ajudar quem tem esse problema.
+
 ![Página da Portaria: 802 linhas recebidas, 774 aceitas e 28 em quarentena, com o que fazer em seguida](docs/pagina.png)
 
 **[Demonstração](https://portaria-planilhas.vercel.app)** · **[Manual de uso](docs/MANUAL.md)** · **[O que é e quando usar (PDF)](docs/portaria-explicada.pdf)** · [Como usar](#como-usar) ·

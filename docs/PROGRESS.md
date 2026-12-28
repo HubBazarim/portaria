@@ -190,4 +190,6 @@ A mesma revisão conferiu a v1.5 e achou 1 problema grave, 5 médios e 9 leves. 
 - Demonstração em `demo/`: escolher uma planilha, ver o que parou e por quê, decidir sobre as entregas que sumiram, aceitar os
   títulos novos e enviar a própria versão. Nada fica guardado. O motivo do desenho está na D25.
 - No ar em https://portaria-planilhas.vercel.app. Os arquivos do repositório não ficam expostos: as rotas fora da demonstração dão 404.
-- 43 testes novos, entre eles arquivo quebrado, arquivo grande, envio de outro site e CPF escondido.
+- Código aberto em 28/12/2026, com a licença MIT (D26). O site avisa que é só uma demonstração de um projeto acadêmico e
+  leva a quem quer instalar o programa completo.
+- 44 testes novos, entre eles arquivo quebrado, arquivo grande, envio de outro site e CPF escondido.

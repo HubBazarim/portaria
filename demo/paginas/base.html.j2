@@ -28,6 +28,10 @@ section.dentro { padding-block: clamp(44px, 7vw, 88px) 0; } section > h2 + p { m
 .placa { display: inline-block; padding: 9px 16px 7px; border: 2px solid #fff; border-radius: 6px; color: #fff; font-weight: 800; font-size: 1.15rem; line-height: 1.1; text-decoration: none; }
 .topo a:not(.placa) { color: #fff; }
 
+.aviso-demo { background: var(--preto); color: #fff; } .aviso-demo .dentro { display: flex; align-items: center; justify-content: space-between; gap: 12px 40px; padding-block: 14px; }
+.aviso-demo p { max-width: 74ch; line-height: 1.4; } .aviso-demo a { flex: none; padding: 11px 18px 9px; border-radius: 6px; background: var(--amarelo); color: var(--preto); font-weight: 700; line-height: 1.2; text-decoration: none; }
+.aviso-demo a:hover { text-decoration: underline; } .aviso-demo :focus-visible { outline-color: #fff; }
+
 /* A frente azul é a rua. A cancela fica na divisa: em cima, o que parou; embaixo, o que entrou. */
 .frente { position: relative; background: var(--placa); color: #fff; }
 .frente p { color: #dbe4fa; }
@@ -55,12 +59,16 @@ section.dentro { padding-block: clamp(44px, 7vw, 88px) 0; } section > h2 + p { m
 
 .pe { margin-top: clamp(56px, 8vw, 104px); padding-block: 32px 48px; border-top: 1px solid var(--traco); color: var(--suave); font-size: .975rem; }
 .pe p + p { margin-top: 8px; }
-@media (max-width: 760px) { .tira > * { padding: 10px 10px 8px; } .tira > b:first-child { flex-basis: 44px; padding-inline: 2px; } }
+@media (max-width: 760px) { .aviso-demo .dentro { flex-wrap: wrap; } .aviso-demo p { font-size: 1rem; } .tira > * { padding: 10px 10px 8px; } .tira > b:first-child { flex-basis: 44px; padding-inline: 2px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } html { scroll-behavior: auto; } }
 {% block estilo %}{% endblock %}
 </style>
 </head>
 <body>
+<aside class="aviso-demo" aria-label="Sobre esta página"><div class="dentro">
+<p><strong>Isto é só uma demonstração.</strong> A Portaria é um projeto acadêmico, gratuito, feito para ajudar outras pessoas. Para conferir as suas planilhas, instale o programa completo no seu computador.</p>
+<a href="https://github.com/HubBazarim/portaria#como-usar">Instalar o programa completo</a>
+</div></aside>
 {% block corpo %}{% endblock %}
 <footer class="pe"><div class="dentro">
 <p>Esta página usa o mesmo código da Portaria instalada no computador. Empresas, pessoas e valores são inventados.</p>

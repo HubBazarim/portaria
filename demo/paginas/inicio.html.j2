@@ -23,7 +23,8 @@
 .passos { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(28px, 5vw, 72px); margin-top: 32px; } .passos p { margin-top: 8px; color: var(--suave); }
 .passos ol { margin: 14px 0 0; padding-left: 1.3em; } .passos li { padding: 4px 0 4px 6px; } .passos li::marker { font-weight: 800; }
 .passos ul { margin: 14px 0 0; padding-left: 1.1em; } .passos ul li { padding-left: 4px; }
-@media (max-width: 760px) { .some { display: none; } .tira { font-size: .875rem; } .tira span { white-space: nowrap; padding-inline: 7px; } .livro li { grid-template-columns: minmax(0, 1fr); gap: 10px; } .livro .botao { justify-self: start; } .passos { grid-template-columns: minmax(0, 1fr); } .etiqueta { left: -20px; } .etiqueta { font-style: normal; } .etiqueta::after { left: 44px; } }
+@media (max-width: 900px) { .some { display: none; } }
+@media (max-width: 760px) { .tira { font-size: .875rem; } .tira span { white-space: nowrap; padding-inline: 7px; } .livro li { grid-template-columns: minmax(0, 1fr); gap: 10px; } .livro .botao { justify-self: start; } .passos { grid-template-columns: minmax(0, 1fr); } .etiqueta { left: -20px; } .etiqueta { font-style: normal; } .etiqueta::after { left: 44px; } }
 {% endblock %}
 {% macro tira(linha, ruim=none) %}<div class="tira"><b>{{ linha.numero }}</b>{% for x in linha.celulas %}<span class="{{ 'ruim' if loop.index0 == ruim }}{{ ' some' if loop.index0 in (0, 1, 5) }}{{ ' largo' if x | length > 15 }}">{{ x }}{% if loop.index0 == ruim %}<em class="etiqueta">Setembro não tem dia 31</em>{% endif %}</span>{% endfor %}</div>{% endmacro %}
 {% block corpo %}

@@ -5,13 +5,15 @@ com o motivo em português. Roda no seu computador, com SQLite ou PostgreSQL.
 
 ![Página da Portaria: 802 linhas recebidas, 774 aceitas e 28 em quarentena, com o que fazer em seguida](docs/pagina.png)
 
-**[Manual de uso](docs/MANUAL.md)** · **[O que é e quando usar (PDF)](docs/portaria-explicada.pdf)** · [Como usar](#como-usar) ·
+**[Demonstração](https://portaria-planilhas.vercel.app)** · **[Manual de uso](docs/MANUAL.md)** · **[O que é e quando usar (PDF)](docs/portaria-explicada.pdf)** · [Como usar](#como-usar) ·
 [Evidências](#evidências) · [Limites](#limites) · [Arquitetura](#arquitetura) ·
 [Uso de IA](#uso-de-ia) · [Decisões](DECISIONS.md)
 
 ## Demonstração
 
-Cinco planilhas inventadas, cada uma com um problema diferente. A página roda a conferência de verdade e não guarda nada.
+**[portaria-planilhas.vercel.app](https://portaria-planilhas.vercel.app)**
+
+Cinco planilhas inventadas, para ver o que passa e o que para. A página roda a conferência de verdade e não guarda nada.
 Para abrir no seu computador, depois de instalar: `python -m uvicorn demo.app:app` e http://127.0.0.1:8000.
 
 ## Problema

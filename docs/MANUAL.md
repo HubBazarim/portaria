@@ -3,6 +3,8 @@
 Para quem recebe planilhas de outras áreas e precisa confiar nos números. Não é preciso saber programar: os comandos
 estão prontos para copiar, e quase tudo também funciona pela página.
 
+Quer ver antes de instalar? A [demonstração](https://portaria-planilhas.vercel.app) roda a mesma conferência com planilhas inventadas.
+
 - [1. Instalar](#1-instalar)
 - [2. Primeiro uso, em cinco minutos](#2-primeiro-uso-em-cinco-minutos)
 - [3. Usar com a sua planilha](#3-usar-com-a-sua-planilha)

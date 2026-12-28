@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "fastapi",
+  "regions": ["gru1"],
   "functions": {
     "demo/app.py": {
       "maxDuration": 30,

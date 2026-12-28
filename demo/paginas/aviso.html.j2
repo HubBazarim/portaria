@@ -1,0 +1,8 @@
+{% extends "base.html.j2" %}
+{% block titulo %}{{ titulo }}{% endblock %}
+{% block estilo %}.frente h1 { font-size: clamp(2.2rem, 6vw, 4rem); margin-top: 24px; } .frente .dentro { padding-bottom: 72px; } .frente p { margin-top: 14px; }{% endblock %}
+{% block corpo %}
+<header class="frente"><div class="dentro"><div class="topo"><a class="placa" href="/">Portaria</a></div>
+<h1>{{ titulo }}</h1><p>{{ texto }}</p><div class="botoes"><a class="botao principal" href="/">Voltar para o começo</a></div></div></header>
+<div class="cancela REJEITADO" aria-hidden="true"><i></i></div>
+{% endblock %}

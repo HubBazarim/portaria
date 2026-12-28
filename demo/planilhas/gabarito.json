@@ -1,0 +1,117 @@
+{
+  "cafe_vendas_outubro.xlsx": {
+    "status": "COM_QUARENTENA",
+    "recebidas": 118,
+    "aceitas": 110,
+    "erros": [
+      [
+        13,
+        "cnpj",
+        "cnpj_invalido"
+      ],
+      [
+        25,
+        "data",
+        "data_invalida"
+      ],
+      [
+        39,
+        "valor",
+        "dinheiro_formato"
+      ],
+      [
+        53,
+        "pedido",
+        "chave_conflitante"
+      ],
+      [
+        54,
+        "pedido",
+        "chave_conflitante"
+      ],
+      [
+        72,
+        "valor",
+        "abaixo_do_minimo"
+      ],
+      [
+        90,
+        "vendedor",
+        "obrigatorio_vazio"
+      ],
+      [
+        103,
+        "produto",
+        "valor_fora_da_lista"
+      ]
+    ],
+    "avisos": []
+  },
+  "fretes_setembro.csv": {
+    "status": "ACEITO",
+    "erros": [],
+    "avisos": [],
+    "recebidas": 96,
+    "aceitas": 96
+  },
+  "fretes_setembro_reenvio.csv": {
+    "status": "ACEITO",
+    "erros": [],
+    "avisos": [],
+    "recebidas": 93,
+    "aceitas": 93,
+    "diferenca_centavos": 18700,
+    "sumiram": [
+      "CT70225",
+      "CT70268",
+      "CT70287"
+    ]
+  },
+  "reembolsos_novembro.csv": {
+    "status": "COM_QUARENTENA",
+    "recebidas": 42,
+    "aceitas": 38,
+    "erros": [
+      [
+        8,
+        "cpf",
+        "cpf_invalido"
+      ],
+      [
+        19,
+        "data",
+        "data_invalida"
+      ],
+      [
+        27,
+        "categoria",
+        "valor_fora_da_lista"
+      ],
+      [
+        35,
+        "valor",
+        "acima_do_maximo"
+      ]
+    ],
+    "avisos": []
+  },
+  "fornecedores_dezembro.xlsx": {
+    "status": "REJEITADO",
+    "recebidas": 54,
+    "aceitas": 0,
+    "sugestoes": {
+      "Dt Vencimento": "data_vencimento",
+      "Vlr Total": "valor_total"
+    },
+    "depois_de_aceitar": {
+      "status": "ACEITO",
+      "aceitas": 54,
+      "avisos": [
+        [
+          22,
+          "cnpj"
+        ]
+      ]
+    }
+  }
+}

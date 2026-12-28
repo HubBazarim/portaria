@@ -1,0 +1,16 @@
+contrato: vendas_cafe
+versao: 1
+remetente: comercial
+arquivo: { formatos: [csv, xlsx], max_mb: 1, max_linhas: 5000 }
+chave: [pedido]
+periodo: { coluna: data }
+colunas:
+  pedido:   { tipo: texto, obrigatorio: true }
+  cnpj:     { tipo: cnpj, obrigatorio: true }
+  data:     { tipo: data, formato: "DD/MM/AAAA", obrigatorio: true }
+  produto:  { tipo: texto, valores: [Café em grão, Café moído, Cápsulas, Filtro de papel] }
+  valor:    { tipo: dinheiro_br, obrigatorio: true, min: 0 }
+  vendedor: { tipo: texto, obrigatorio: true }
+politica:
+  max_quarentena_pct: 10
+conciliacao: { valor: valor, grupos: [vendedor] }

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "portaria"
-version = "1.10.0"
+version = "1.11.0"
 description = "Controle de entrada de dados: contrato, quarentena, devolutiva, auditoria e conciliação."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -36,6 +36,10 @@ portaria = "portaria.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/portaria"]
+
+# A demonstração pública. A Portaria instalada no computador não usa isto.
+[tool.vercel]
+entrypoint = "demo.app:app"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

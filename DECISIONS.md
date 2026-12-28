@@ -206,3 +206,11 @@ verdade é outro nome de contrato, com os arquivos carregados de novo.
 guarda os arquivos. Outro nome de contrato deixa os dois totais inteiros, lado a lado. Quando só o título mudou no
 arquivo, o nome da coluna fica e o título novo entra em `apelidos`. Coluna nova que não mexe nos três segue livre: ela
 vai para o fim da visão, para o PostgreSQL trocá-la sem tirar permissões nem quebrar visões montadas em cima.
+
+## D25 · Demonstração pública sem guardar nada — padrão
+A demonstração (`demo/`) roda a mesma conferência da ferramenta em um banco temporário, criado e apagado a cada pedido. Por
+isso não tem login nem banco na nuvem, e a resposta de um visitante não aparece para outro. O preço: não há histórico entre
+uma visita e outra; o caso do mês fechado carrega a primeira versão do arquivo toda vez.
+
+A página instalada no computador continua fechada para a rede. A demonstração é outro aplicativo, com 1 MB por arquivo, e a
+hospedagem só publica as rotas dela. As letras vêm do Google Fonts, então o navegador do visitante faz esse pedido ao Google.

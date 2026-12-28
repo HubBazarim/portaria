@@ -9,6 +9,11 @@ com o motivo em português. Roda no seu computador, com SQLite ou PostgreSQL.
 [Evidências](#evidências) · [Limites](#limites) · [Arquitetura](#arquitetura) ·
 [Uso de IA](#uso-de-ia) · [Decisões](DECISIONS.md)
 
+## Demonstração
+
+Cinco planilhas inventadas, cada uma com um problema diferente. A página roda a conferência de verdade e não guarda nada.
+Para abrir no seu computador, depois de instalar: `python -m uvicorn demo.app:app` e http://127.0.0.1:8000.
+
 ## Problema
 
 Áreas comerciais mandam planilhas todo mês. O nome da coluna muda, o CNPJ vira número, o valor vem com

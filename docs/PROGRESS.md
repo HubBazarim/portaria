@@ -182,3 +182,11 @@ A mesma revisão conferiu a v1.5 e achou 1 problema grave, 5 médios e 9 leves. 
   PostgreSQL), com 223 decisões linha por linha. O modelo foi adaptado às regras novas.
 - Um banco da v1.9.1 abre nos dois bancos e aceita a escolha por linha. Quarto mês com 10.000 recibos no PostgreSQL: 2,2 s.
 - Clique conferido em um navegador baseado no Chromium, com tema claro, escuro e largura de celular. Não testado: Firefox e Safari.
+
+### v1.11: cinco planilhas fictícias e a demonstração pública
+- Cinco planilhas novas, de quatro empresas inventadas, com gabarito: `python -m demo.planilhas`. Vendas de café com 8 linhas
+  erradas, fretes sem erro, um reenvio que muda um valor e esquece três entregas, reembolsos com CPF e um arquivo recusado
+  porque os títulos mudaram. A Portaria achou todos os erros plantados, nas linhas certas, sem alarme falso.
+- Demonstração em `demo/`: escolher uma planilha, ver o que parou e por quê, decidir sobre as entregas que sumiram, aceitar os
+  títulos novos e enviar a própria versão. Nada fica guardado. O motivo do desenho está na D25.
+- 43 testes novos, entre eles arquivo quebrado, arquivo grande, envio de outro site e CPF escondido.

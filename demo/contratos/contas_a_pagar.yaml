@@ -1,0 +1,15 @@
+contrato: contas_a_pagar
+versao: 1
+remetente: compras
+arquivo: { formatos: [csv, xlsx], max_mb: 1, max_linhas: 5000 }
+chave: [nota_fiscal]
+periodo: { coluna: data_vencimento }
+colunas:
+  nota_fiscal:     { tipo: texto, obrigatorio: true }
+  fornecedor:      { tipo: texto, obrigatorio: true }
+  cnpj:            { tipo: cnpj, obrigatorio: true }
+  data_vencimento: { tipo: data, formato: "DD/MM/AAAA", obrigatorio: true }
+  valor_total:     { tipo: dinheiro_br, obrigatorio: true, min: 0 }
+politica:
+  max_quarentena_pct: 10
+conciliacao: { valor: valor_total, grupos: [fornecedor] }

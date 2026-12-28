@@ -1,0 +1,16 @@
+contrato: reembolsos
+versao: 1
+remetente: equipe de RH
+arquivo: { formatos: [csv, xlsx], max_mb: 1, max_linhas: 5000 }
+chave: [nota]
+periodo: { coluna: data }
+colunas:
+  nota:        { tipo: texto, obrigatorio: true }
+  funcionario: { tipo: texto, obrigatorio: true }
+  cpf:         { tipo: cpf, obrigatorio: true }   # sensível: sai escondido na página e na mensagem
+  data:        { tipo: data, formato: "DD/MM/AAAA", obrigatorio: true }
+  categoria:   { tipo: texto, obrigatorio: true, valores: [Transporte, Hospedagem, Refeição, Material] }
+  valor:       { tipo: dinheiro_br, obrigatorio: true, min: 0, max: 2000 }
+politica:
+  max_quarentena_pct: 15
+conciliacao: { valor: valor, grupos: [categoria] }

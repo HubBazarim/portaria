@@ -1,0 +1,95 @@
+{% extends "base.html.j2" %}
+{% block titulo %}{{ d.titulo }}: {{ d.arquivo }}{% endblock %}
+{% block estilo %}
+.recado { margin-top: clamp(10px, 2vw, 24px); } .recado q { font-size: 1.15rem; quotes: "“" "”"; } .recado small { display: block; font-size: .95rem; }
+.frente h1 { font-size: clamp(2.4rem, 7vw, 5rem); font-weight: 900; letter-spacing: -.03em; margin-top: 18px; }
+.frente .arquivo { margin-top: 12px; overflow-wrap: anywhere; }
+.lado { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; } .lado strong { font-size: clamp(1.35rem, 2.6vw, 1.8rem); font-weight: 800; line-height: 1.15; }
+.fora { padding: clamp(28px, 4vw, 44px) 0 calc(var(--barra) / 2 + 16px); } .ACEITO .fora { padding-bottom: calc(6vw + 26px); }
+.vagas { display: flex; flex-wrap: wrap; gap: 5px; } .vagas b { min-width: 40px; padding: 7px 6px 4px; border-radius: 4px; background: var(--amarelo); color: var(--preto); text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.REJEITADO .vagas b { background: #fff; color: #a3211a; }
+.entrou { padding-top: calc(var(--barra) / 2 + 20px); } .entrou .lado strong { color: var(--verde-tinta); }
+.entrou .vagas { margin-top: 14px; gap: 4px; } .entrou .vagas b { min-width: 0; width: 18px; height: 18px; padding: 0; border-radius: 3px; background: var(--verde); }
+.conta { margin-top: 14px; color: var(--suave); }
+
+.paradas { display: grid; gap: 26px; margin-top: 30px; } .paradas p { margin-bottom: 8px; font-weight: 700; font-size: 1.1rem; }
+.meses { display: flex; flex-wrap: wrap; gap: 12px 48px; margin: 26px 0 8px; } .meses div { min-width: 0; } .meses strong { display: block; font-size: clamp(1.6rem, 4vw, 2.5rem); font-weight: 800; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; } .meses small { color: var(--suave); font-size: 1rem; }
+.sumiram { list-style: none; margin: 24px 0 0; padding: 0; border-top: 3px solid var(--tinta); }
+.sumiram li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 28px; padding: 14px 0; border-bottom: 1px solid var(--traco); font-variant-numeric: tabular-nums; }
+.sumiram label { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+input[type=checkbox], input[type=radio] { width: 22px; height: 22px; margin: 0; accent-color: #1d3f8f; }
+.depara { margin: 24px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; max-width: 640px; } .depara li { display: grid; grid-template-columns: 1fr 1fr; } .depara span { padding: 13px 16px 11px; background: var(--folha); border: 1px solid var(--traco); overflow-wrap: anywhere; } .depara .ruim { background: var(--marca); box-shadow: inset 0 0 0 3px var(--amarelo); font-weight: 700; } .depara small { display: block; color: var(--suave); font-weight: 400; }
+.motivos { margin: 20px 0 0; padding-left: 1.1em; } .motivos li { padding: 4px 0; max-width: 70ch; }
+.carta { margin: 26px 0 0; padding: 22px 24px; background: var(--folha); border: 1px solid var(--traco); border-radius: 4px; max-height: 27rem; overflow: auto; font: inherit; font-size: 1rem; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.trocar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: end; margin-top: 26px; } .trocar label { font-weight: 700; } .trocar input { display: block; width: 100%; font: inherit; font-weight: 400; margin-top: 6px; height: 48px; padding: 6px; border: 2px solid var(--traco); border-radius: 6px; background: var(--folha); color: var(--tinta); }
+::file-selector-button { font: inherit; font-weight: 700; height: 32px; padding: 0 12px; margin-right: 12px; border: 0; border-radius: 4px; background: light-dark(#dfe5ef, #2a3659); color: var(--tinta); cursor: pointer; }
+.outras { display: flex; flex-wrap: wrap; gap: 10px 30px; margin: 20px 0 0; padding: 0; list-style: none; font-size: 1.1rem; } .outras a { display: inline-block; padding: 8px 0; }
+@media (max-width: 760px) { .paradas .tira { display: grid; grid-template-columns: 44px 1fr 1.25fr; font-size: .92rem; } .paradas .tira > b:first-child { grid-row: span 4; } .paradas .tira span { border-top: 1px solid var(--traco); } .paradas .tira span:nth-child(-n+3) { border-top: 0; }
+  .trocar { grid-template-columns: minmax(0, 1fr); } .trocar .botao, .trocar button { text-align: center; } .entrou .vagas b { width: 14px; height: 14px; } }
+{% endblock %}
+{% block corpo %}
+{% set pararam = v.situacoes | selectattr(1, "equalto", "parou") | list %}
+{% set entraram = v.situacoes | selectattr(1, "equalto", "entrou") | list %}
+<header class="frente {{ d.status }}"><div class="dentro">
+<div class="topo"><a class="placa" href="/">Portaria</a><a href="/#planilhas">Escolher outra</a></div>
+<p class="recado">{% if v.proprio %}Você enviou esta versão.{% else %}<q>{{ v.caso.recado }}</q><small>{{ v.caso.quem }}</small>{% endif %}</p>
+<h1>{{ d.titulo }}</h1>
+<p class="arquivo">{{ d.arquivo }}</p>
+<div class="fora lado">{% if pararam %}<strong>{{ "Nenhuma linha entrou" if d.status == "REJEITADO" else pararam | length | quantas("linha parou aqui", "linhas pararam aqui") }}</strong>
+{% if d.status != "REJEITADO" %}<div class="vagas" aria-label="Números das linhas que pararam">{% for n, _ in pararam[:60] %}<b>{{ n }}</b>{% endfor %}</div>{% endif %}
+{% elif d.status == "REJEITADO" %}<strong>Nenhuma linha entrou</strong>{% elif d.a_confirmar %}<strong>Entrou, mas tem pergunta no caminho</strong>{% else %}<strong>Nada ficou do lado de fora</strong>{% endif %}</div>
+</div></header>
+<div class="cancela {{ d.status }}" aria-hidden="true"><i></i></div>
+<main>
+<div class="entrou dentro">
+{% if entraram %}<div class="lado"><strong>{{ entraram | length | quantas("linha entrou", "linhas entraram") }}</strong></div>
+{% if entraram | length <= 1000 %}<div class="vagas" aria-hidden="true">{% for _ in entraram %}<b></b>{% endfor %}</div>{% endif %}{% endif %}
+<p class="conta">{{ d.recebidas | quantas("recebida", "recebidas") }} = {{ d.aceitas | quantas("aceita", "aceitas") }} + {{ d.quarentena | milhar }} em quarentena.{% if v.total is not none %} O total gravado é {{ v.total | reais }}.{% endif %}</p>
+</div>
+
+{% if d.status == "REJEITADO" %}
+<section class="dentro"><h2>{{ "Os títulos mudaram" if v.sugestoes else "Por que foi recusada" }}</h2>
+{% if v.sugestoes %}<p>Faltam colunas do combinado, mas há títulos parecidos com conteúdo do mesmo tipo. A Portaria sugere a ligação e espera você confirmar.</p>
+<ul class="depara">{% for s in v.sugestoes %}<li><span class="ruim"><small>Veio assim</small>{{ s.titulo }}</span><span><small>O combinado era</small>{{ s.coluna }}</span></li>{% endfor %}</ul>
+{% if not v.proprio %}<div class="botoes"><a class="botao principal" href="/planilhas/{{ v.caso.id }}?aceitar=1">São as mesmas colunas: conferir de novo</a></div>{% else %}<p>No seu computador, a Portaria pergunta e guarda a resposta. Aqui, troque os títulos na planilha e envie de novo.</p>{% endif %}
+{% else %}<ul class="motivos">{% for o in d.estrutura %}<li>{{ o.mensagem }}</li>{% endfor %}</ul>{% endif %}</section>
+{% elif v.aceitou %}
+<section class="dentro"><h2>Você ensinou os títulos novos</h2><p>A ligação fica guardada no combinado. No mês que vem, a mesma planilha passa sem perguntar.</p></section>
+{% endif %}
+
+{% if v.retidas %}
+<section class="dentro"><h2>Por que {{ "parou" if v.retidas | length == 1 else "pararam" }}</h2><p>O número é o da linha na planilha. O valor aparece como veio, sem conserto.</p>
+<div class="paradas">{% for x in v.retidas[:40] %}<div>{% for m in x.motivos %}<p>{{ m }}</p>{% endfor %}
+<div class="tira"><b>{{ x.numero }}</b>{% for titulo, valor, ruim in x.celulas %}<span class="{{ "ruim " if ruim }}{{ "largo" if valor | length > 15 }}"><small>{{ titulo }}</small>{{ valor or "(vazio)" }}</span>{% endfor %}</div></div>{% endfor %}</div>
+{% if v.retidas | length > 40 %}<p>Mostrando 40 de {{ v.retidas | length | milhar }}.</p>{% endif %}</section>
+{% endif %}
+
+{% if v.fechado is not none and v.total is not none %}
+<section class="dentro"><h2>{{ "Setembro já estava fechado, e o total mudou" if v.total != v.fechado else "Setembro está igual ao fechamento" }}</h2>
+<p>A primeira versão entrou e o mês foi fechado. A Portaria guarda o total desse dia e compara com o de agora.</p>
+<div class="meses"><div><small>No fechamento</small><strong>{{ v.fechado | reais }}</strong></div><div><small>Agora</small><strong>{{ v.total | reais }}</strong></div>{% if v.total != v.fechado %}<div><small>Diferença</small><strong>{{ (v.total - v.fechado) | sinal }}</strong></div>{% endif %}</div></section>
+{% endif %}
+
+{% if d.ausentes %}
+<section class="dentro" id="faltas"><h2>{{ "Uma entrega sumiu" if d.ausentes | length == 1 else d.ausentes | length | milhar ~ " entregas sumiram" }}</h2>
+<p>{{ "Ela estava" if d.ausentes | length == 1 else "Elas estavam" }} na primeira versão e não {{ "veio" if d.ausentes | length == 1 else "vieram" }} nesta. Sumir não prova cancelamento, então nada sai do total sem alguém decidir. Marque as canceladas; as outras ficam.</p>
+{% if not v.proprio %}<form action="/planilhas/{{ v.caso.id }}#faltas"><input type="hidden" name="decidir" value="1">{% endif %}
+<ul class="sumiram">{% for x in d.ausentes[:50] %}{% set marca = x.lote_origem ~ "." ~ x.linha %}<li><span><strong>{{ x.chave }}</strong>, {{ x.valor | reais }}{% if x.retirada %}, fora do total{% elif x.decidido_em %}, mantida{% endif %}</span>
+{% if not v.proprio %}<label><input type="checkbox" name="sai" value="{{ marca }}"{% if x.retirada %} checked{% endif %}>Foi cancelada: tirar do total</label>{% endif %}</li>{% endfor %}</ul>
+{% if not v.proprio %}<div class="botoes"><button class="principal">Gravar a decisão</button></div></form>{% endif %}</section>
+{% endif %}
+
+{% if d.avisos and d.status != "REJEITADO" %}
+<section class="dentro"><h2>Entrou, mas vale conferir</h2><ul class="motivos">{% for o in d.avisos[:20] %}<li>{% if o.linha %}Linha {{ o.linha }}: {% endif %}{{ o.mensagem }}{% if o.valor %} Veio {{ o.valor }}.{% endif %}</li>{% endfor %}</ul></section>
+{% endif %}
+
+<section class="dentro"><h2>A resposta já está escrita</h2><p>É só copiar e mandar para quem enviou. Um toque no texto seleciona tudo.</p>
+<pre class="carta" tabindex="0">{{ v.mensagem }}</pre></section>
+
+<section class="dentro" id="enviar"><h2>Agora mexa nela</h2><p>Baixe a planilha, estrague ou conserte uma linha e envie de volta. Até 1 MB, em CSV ou Excel.</p>
+<form class="trocar" method="post" action="/conferir" enctype="multipart/form-data"><a class="botao" href="/planilhas/{{ v.caso.id }}/arquivo">Baixar a planilha</a>
+<input type="hidden" name="caso" value="{{ v.caso.id }}"><label>Sua versão<input type="file" name="arquivo" accept=".csv,.xlsx" required></label><button class="principal">Conferir a minha</button></form></section>
+
+<section class="dentro"><h2>Ver outra planilha</h2><ul class="outras">{% for c in casos if c.id != v.caso.id or v.proprio %}<li><a href="/planilhas/{{ c.id }}">{{ c.assunto }}</a></li>{% endfor %}</ul></section>
+</main>
+{% endblock %}

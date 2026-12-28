@@ -1,0 +1,16 @@
+contrato: fretes
+versao: 1
+remetente: logística
+arquivo: { formatos: [csv, xlsx], max_mb: 1, max_linhas: 5000 }
+chave: [conhecimento]
+periodo: { coluna: data_entrega }
+colunas:
+  conhecimento:   { tipo: texto, obrigatorio: true }
+  transportadora: { tipo: texto, obrigatorio: true }
+  destino:        { tipo: texto }
+  data_entrega:   { tipo: data, formato: "DD/MM/AAAA", obrigatorio: true }
+  peso_kg:        { tipo: inteiro, min: 1 }
+  frete:          { tipo: dinheiro_br, obrigatorio: true, min: 0 }
+politica:
+  max_quarentena_pct: 10
+conciliacao: { valor: frete, grupos: [transportadora] }

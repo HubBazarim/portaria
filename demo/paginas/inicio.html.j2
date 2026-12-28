@@ -1,0 +1,52 @@
+{% extends "base.html.j2" %}
+{% block estilo %}
+.frente .dentro { padding-bottom: clamp(20px, 3vw, 32px); }
+.frente h1 { font-size: clamp(2.7rem, 7.4vw, 6rem); font-weight: 900; letter-spacing: -.035em; line-height: .95; margin-top: clamp(20px, 4vw, 52px); }
+.abre { display: flex; flex-wrap: wrap; gap: 24px 56px; align-items: end; justify-content: space-between; margin-top: clamp(20px, 3vw, 32px); }
+.abre p { font-size: clamp(1.1rem, 1.7vw, 1.3rem); max-width: 46ch; } .abre .botao { flex: none; }
+.barrada { position: relative; margin-top: clamp(76px, 9vw, 112px); margin-bottom: calc(var(--barra) / 2); animation: chega .6s cubic-bezier(.3, 0, .3, 1.25) 2.1s backwards; }
+.barrada .ruim { position: relative; overflow: visible; } .etiqueta { position: absolute; left: 0; white-space: nowrap; bottom: calc(100% + 12px); background: var(--amarelo); color: var(--preto); font-weight: 700; padding: 9px 14px 7px; border-radius: 6px; line-height: 1.25; animation: surge .3s ease-out 2.7s backwards; }
+.etiqueta { font-style: normal; } .etiqueta::after { content: ""; position: absolute; left: 28px; top: 100%; border: 9px solid transparent; border-top-color: var(--amarelo); border-bottom: 0; }
+.passaram { display: grid; gap: 10px; } .faixa { padding-top: calc(var(--barra) / 2 + 22px); }
+.passaram .tira { border-left: 6px solid var(--verde); animation: passa .8s cubic-bezier(.4, 0, .3, 1) calc(.55s + var(--n) * .22s) backwards; }
+.passaram .tira:nth-child(1) { --n: 2; } .passaram .tira:nth-child(2) { --n: 1; } .passaram .tira:nth-child(3) { --n: 0; }
+.faixa p { margin-top: 14px; color: var(--verde-tinta); font-weight: 700; }
+.cancela.abertura i { animation: abre 2.1s cubic-bezier(.4, 0, .2, 1) .15s backwards; }
+@keyframes abre { 0% { transform: none; } 22%, 72% { transform: rotate(5deg); } 100% { transform: none; } }
+@keyframes passa { from { transform: translateY(-170px); opacity: 0; } 35% { opacity: 1; } }
+@keyframes chega { from { transform: translateY(-130px); opacity: 0; } } @keyframes surge { from { transform: translateY(8px); opacity: 0; } }
+
+.livro { list-style: none; margin: 32px 0 0; padding: 0; border-top: 3px solid var(--tinta); }
+.livro li { position: relative; display: grid; grid-template-columns: 4fr 6fr auto; gap: 6px 36px; align-items: center; padding: 22px 0 20px; border-bottom: 1px solid var(--traco); }
+.livro small { display: block; color: var(--suave); font-size: .95rem; overflow-wrap: anywhere; } .livro q { font-size: 1.15rem; line-height: 1.4; quotes: "“" "”"; }
+.livro .botao::after { content: ""; position: absolute; inset: 0; } .livro li:hover { background: linear-gradient(90deg, transparent, var(--folha) 12% 88%, transparent); }
+.passos { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(28px, 5vw, 72px); margin-top: 32px; } .passos p { margin-top: 8px; color: var(--suave); }
+.passos ol { margin: 14px 0 0; padding-left: 1.3em; } .passos li { padding: 4px 0 4px 6px; } .passos li::marker { font-weight: 800; }
+.passos ul { margin: 14px 0 0; padding-left: 1.1em; } .passos ul li { padding-left: 4px; }
+@media (max-width: 760px) { .some { display: none; } .tira { font-size: .875rem; } .tira span { white-space: nowrap; padding-inline: 7px; } .livro li { grid-template-columns: minmax(0, 1fr); gap: 10px; } .livro .botao { justify-self: start; } .passos { grid-template-columns: minmax(0, 1fr); } .etiqueta { left: -20px; } .etiqueta { font-style: normal; } .etiqueta::after { left: 44px; } }
+{% endblock %}
+{% macro tira(linha, ruim=none) %}<div class="tira"><b>{{ linha.numero }}</b>{% for x in linha.celulas %}<span class="{{ 'ruim' if loop.index0 == ruim }}{{ ' some' if loop.index0 in (0, 1, 5) }}{{ ' largo' if x | length > 15 }}">{{ x }}{% if loop.index0 == ruim %}<em class="etiqueta">Setembro não tem dia 31</em>{% endif %}</span>{% endfor %}</div>{% endmacro %}
+{% block corpo %}
+<header class="frente"><div class="dentro">
+<div class="topo"><a class="placa" href="/">Portaria</a><a href="#planilhas">Ver as planilhas</a></div>
+<h1>Planilha com erro não passa da portaria</h1>
+<div class="abre"><p>A Portaria confere cada linha antes de ela entrar no banco de dados. A linha certa entra. A errada espera do lado de fora, com o motivo escrito em português.</p>
+<a class="botao principal" href="#planilhas">Testar com uma planilha</a></div>
+<div class="barrada">{{ tira(barrada, 2) }}</div>
+</div></header>
+<div class="cancela abertura" aria-hidden="true"><i></i></div>
+<div class="faixa dentro"><div class="passaram">{% for x in passaram %}{{ tira(x) }}{% endfor %}</div><p>Estas três estavam certas e entraram.</p></div>
+
+<main>
+<section class="dentro" id="planilhas"><h2>Cinco planilhas esperando na entrada</h2>
+<p>Todas chegaram com um recado tranquilo. Escolha uma e veja o que a Portaria encontra.</p>
+<ol class="livro">{% for c in casos %}
+<li><div><h3>{{ c.assunto }}</h3><small>{{ c.arquivo }}</small></div><div><q>{{ c.recado }}</q><small>{{ c.quem }}</small></div><a class="botao" href="/planilhas/{{ c.id }}" aria-label="Conferir {{ c.assunto }}">Conferir</a></li>
+{% endfor %}</ol></section>
+
+<section class="dentro"><h2>Tente enganar a Portaria</h2><div class="passos">
+<div><h3>Mexa em uma planilha</h3><ol><li>Abra um dos resultados acima e baixe a planilha.</li><li>No Excel, troque uma data, apague um nome ou repita um pedido.</li><li>Envie de volta na mesma página e veja se ela percebe.</li></ol></div>
+<div><h3>O que ela faz e o que não faz</h3><ul><li>Aponta o erro e explica. Não troca o valor por um palpite.</li><li>Avisa quando um mês já fechado muda.</li><li>Não sabe se um preço no formato certo é o preço combinado. Isso ainda é com uma pessoa.</li></ul></div>
+</div></section>
+</main>
+{% endblock %}

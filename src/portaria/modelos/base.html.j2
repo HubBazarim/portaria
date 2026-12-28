@@ -74,6 +74,9 @@ td.valor { overflow-wrap: anywhere; min-width: calc(19ch + 28px); } tr.total td 
 .faltas { list-style: none; margin: 0; padding: 0; } .faltas li { padding: 16px 20px; border-top: 1px solid var(--traco); }
 .faltas li:first-child { border-top: 0; } .faltas h3 { margin: 0; } .faltas p { margin: 2px 0 8px; }
 .faltas form { margin-top: 12px; } summary { cursor: pointer; color: var(--link); } details ul { columns: 16rem; padding-left: 1.2em; }
+.faltas form + details { margin-top: 12px; } .faltas details li { padding: 2px 0; border: 0; } .faltas .marcar { list-style: none; columns: 22rem; padding: 0; margin: 8px 0 12px; }
+.marcar li { break-inside: avoid; } .marcar label { display: flex; gap: 10px; align-items: center; min-height: 36px; font-weight: 400; cursor: pointer; }
+.marcar input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--placa); } .marcar span { min-width: 0; overflow-wrap: anywhere; }
 .carta { margin: 0; padding: 18px 20px; max-height: 26rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
   font: inherit; user-select: all; cursor: copy; }
 .plot { min-width: 240px; width: 38%; } .trilho { position: relative; height: 18px; margin-top: 3px; }

@@ -449,3 +449,103 @@ def test_mes_comum_de_parcelas_nao_trava_o_postgres(banco):
         banco.executar("SET statement_timeout = '5s'")  # com a contagem em dia, leva menos de 1 s
     assert mes("09").carga.status == "ACEITO"
     assert comissao(banco) == 4 * 2000 * 1000
+
+
+# --- achados da conferência da v1.9 ---
+
+
+def escolher(d, *chaves):
+    return [(x["lote_origem"], x["linha"]) for x in d.ausentes if x["chave"] in chaves]
+
+
+def test_cada_linha_do_mesmo_mes_pode_ter_a_sua_resposta(banco, vendas, enviar):
+    enviar(linha("1"), linha("X", "500,00"), linha("Y", "30,00"), linha("Z", "7,00"))
+    d = enviar(linha("1")).devolutiva
+    assert decidir(banco, vendas, 2, retirar=True, linhas=escolher(d, "X / 1")) == 1
+    assert total(banco) == {"1": 1000, "Y": 3000, "Z": 700}
+    d = devolutiva.do_banco(banco, 2)
+    assert (d.faltas[0].retiradas, d.faltas[0].abertas) == (1, 2)
+    assert decidir(banco, vendas, 2, retirar=False, linhas=escolher(d, "Y / 1")) == 1
+    # A escolha direta vale também para o que já estava decidido, sem mexer no resto.
+    assert decidir(banco, vendas, 2, retirar=True, linhas=escolher(d, "Y / 1")) == 1
+    assert decidir(banco, vendas, 2, retirar=False, linhas=escolher(d, "X / 1", "Y / 1")) == 2
+    assert total(banco) == {"1": 1000, "X": 50000, "Y": 3000, "Z": 700}
+    assert devolutiva.do_banco(banco, 2).faltas[0].abertas == 1
+
+
+def test_escolha_vazia_ou_de_linha_alheia_nao_muda_nada(banco, vendas, enviar):
+    enviar(linha("1"), linha("X", "500,00"), linha("Y", "30,00"))
+    enviar(linha("1"))
+    antes = total(banco)
+    for linhas in ([], [(1, 2)], [(1, 3), (1, 99)], [(2, 2)]):
+        with pytest.raises(ErroAusencia, match=r"Nada mudou|Nenhuma linha faltou"):
+            decidir(banco, vendas, 2, retirar=True, linhas=linhas)
+    with pytest.raises(ErroAusencia):
+        decidir(banco, vendas, 2, retirar=True, periodo="2026-10", linhas=[(1, 3)])
+    assert total(banco) == antes
+
+
+def test_parcela_corrigida_e_parcela_esquecida_no_mesmo_mes(banco, pagar_em):
+    pagar_em(
+        ("R1", "05/11/2026", "1.000,00"),
+        ("R5", "06/11/2026", "500,00"),
+        ("R2", "05/10/2026", "50,00"),
+        ("R9", "09/11/2026", "1,00"),
+    )
+    d = pagar_em(
+        ("R1", "05/10/2026", "1.000,00"), ("R2", "05/10/2026", "50,00"), ("R9", "09/11/2026", "1,00")
+    )
+    assert ["R5" in p for p in d.perguntas] == [True, False]
+    decidir(banco, COMISSOES, 2, retirar=True, linhas=escolher(d, "R1"))
+    decidir(banco, COMISSOES, 2, retirar=False, linhas=escolher(d, "R5"))
+    assert por_mes(banco) == {"2026-10": 105_000, "2026-11": 50_100}
+    assert devolutiva.do_banco(banco, 2).perguntas == []
+
+
+def test_parcela_que_veio_em_outro_mes_nao_e_dada_como_fora_do_arquivo(pagar_em):
+    """O envio antigo nem tinha novembro. Quem enviou vai achar R1 no arquivo, com outra data."""
+    pagar_em(("R1", "05/10/2026", "1.000,00"), ("R2", "06/10/2026", "50,00"))
+    d = pagar_em(("R1", "05/11/2026", "1.000,00"), ("R2", "06/10/2026", "50,00"))
+    (pergunta,) = d.perguntas
+    assert "R1 agora veio em novembro de 2026. A data foi corrigida ou são duas parcelas?" in pergunta
+    assert "não está neste arquivo" not in devolutiva.mensagem(d) + devolutiva.relatorio_html(d)
+
+
+def test_parcela_que_ja_estava_no_outro_mes_continua_sendo_falta(pagar_em):
+    pagar_em(("R1", "05/10/2026", "10,00"), ("R1", "05/11/2026", "10,00"), ("R2", "06/10/2026", "50,00"))
+    d = pagar_em(("R1", "05/11/2026", "10,00"), ("R2", "06/10/2026", "50,00"))
+    assert (
+        "1 linha que veio antes neste mês não veio agora, no valor de R$ 10,00 (recibo): R1."
+        in d.perguntas[0]
+    )
+
+
+def test_arquivo_que_traz_meses_anteriores_pergunta_da_data_corrigida(pagar_em):
+    pagar_em(("R1", "05/10/2026", "10,00"), ("R1", "05/11/2026", "20,00"), ("R2", "05/12/2026", "1,00"))
+    d = pagar_em(("R1", "05/10/2026", "10,00"), ("R1", "05/12/2026", "20,00"), ("R2", "05/12/2026", "1,00"))
+    assert "R1 agora veio em dezembro de 2026" in d.perguntas[0]
+
+
+def test_parcela_com_erro_em_outro_mes_diz_onde_ela_esta(pagar_em):
+    folga = COMISSOES.model_copy(
+        update={"politica": COMISSOES.politica.model_copy(update={"max_quarentena_pct": 100})}
+    )
+    pagar_em(("R1", "05/11/2026", "1.000,00"), ("R4", "05/11/2026", "4,00"), contrato=folga)
+    d = pagar_em(("R1", "05/10/2026", "mil"), ("R4", "05/11/2026", "4,00"), contrato=folga)
+    assert "R1 (veio em outubro de 2026, com erro)" in d.perguntas[0]
+    assert "veio em outubro de 2026 com erro" in devolutiva.relatorio_html(d)
+
+
+def test_segunda_parcela_de_todos_vira_um_aviso_e_nao_trinta_perguntas(banco, pagar_em):
+    """Outubro trouxe um pagamento de novembro. A segunda parcela dos outros não é data corrigida."""
+    pagar_em(*((f"R{i}", "05/10/2026", "100,00") for i in range(1, 31)), ("Z1", "01/11/2026", "50,00"))
+    d = pagar_em(*((f"R{i}", "05/11/2026", "100,00") for i in range(1, 31)), ("Z1", "01/11/2026", "50,00"))
+    assert (d.perguntas, d.faltas, d.titulo) == ([], [], "Arquivo aceito")
+    (aviso,) = d.internos
+    assert "30 linhas de outubro de 2026 têm agora outra em novembro de 2026" in aviso["mensagem"]
+    assert "e mais 25" in aviso["mensagem"] and "normal em parcelas" in aviso["mensagem"]
+    assert "normal em parcelas" not in devolutiva.mensagem(d)  # é para quem opera
+    assert por_mes(banco) == {"2026-10": 300_000, "2026-11": 305_000}
+    # Se era mesmo uma correção, o arquivo que traz outubro mostra a linha antiga para decidir.
+    d = pagar_em(*((f"R{i}", "05/10/2026", "100,00") for i in range(2, 31)), ("Z1", "01/11/2026", "50,00"))
+    assert [x["chave"] for f in d.faltas for x in f.linhas if f.periodo == "2026-10"] == ["R1"]

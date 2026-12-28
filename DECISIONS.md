@@ -77,6 +77,11 @@ espera mais decisão.
 tirar uma venda cancelada levava junto a que alguém tinha mandado manter. Sem nenhuma esperando, "tirar" vale para as
 mantidas e "devolver" traz as retiradas.
 
+**Uma resposta por linha** (v1.10). Se duas vendas somem no mesmo mês, uma cancelada e outra esquecida, uma resposta única
+deixava o total errado. Agora a página deixa marcar quais linhas saem e quais ficam, e o comando aceita `--item` com o número
+da lista. A escolha direta vale também para linha já decidida e não mexe nas outras. Nenhuma linha vem marcada: marcar é ato
+de quem decide, e um clique sem nada marcado é recusado.
+
 **Chave que se repete** (`chave_repetida: avisar`). Aqui não há como manter a linha que faltou: sem identidade própria,
 não dá para saber qual das parcelas sumiu. O envio novo troca todas as linhas da chave **no mês que veio**, e quando vêm
 menos do que antes a Portaria avisa, com quantidade e valor de antes e de agora. Até a v1.7 a troca olhava só a chave: a
@@ -85,8 +90,16 @@ voltam, e a Portaria diz quantas são e mostra as cinco primeiras, com o mês e 
 
 **Parcela que aparece em outro mês** (v1.9). O recibo estava em novembro e agora veio em outubro: a data foi corrigida ou
 são duas parcelas? A Portaria pergunta quando o envio antigo já trazia o mês novo e, nele, não tinha esse recibo. Até a
-resposta, contam os dois meses. Parcela comum, um arquivo por mês, não gera pergunta. O que escapa: se o envio antigo não
-trazia o mês novo, a data corrigida parece uma parcela nova, e a linha antiga só é perguntada quando o mês dela vier.
+resposta, contam os dois meses. O que escapa: se o envio antigo não trazia o mês novo, a data corrigida parece uma parcela
+nova, e a linha antiga só é perguntada quando o mês dela vier.
+
+Desde a v1.10, se o arquivo só traz meses posteriores ao da linha antiga, isso vira um aviso para quem opera, e não uma
+pergunta por linha. É o caso do arquivo só de novembro, com a segunda parcela de todos. Antes, um único pagamento de novembro
+no arquivo de outubro fazia a Portaria perguntar das 30 parcelas seguintes, e um clique tirava as 30 de outubro. O preço: se
+era mesmo uma correção, os dois meses contam até chegar um arquivo que traga o mês antigo. O aviso diz isso.
+
+Com `linha_ausente: ignorar`, nada disso é perguntado, nem a data corrigida: a parcela conta nos dois meses. É o que a opção
+pede, porque ali cada arquivo só traz novidades.
 
 **Processar de novo um arquivo que já entrou.** O mesmo arquivo não entra duas vezes, com duas exceções em que a recusa
 esconderia algo: um envio mais novo passou por cima dele, ou o contrato mudou de versão. A Portaria avisa, e só

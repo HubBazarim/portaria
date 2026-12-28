@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS alerta (
 CREATE TABLE IF NOT EXISTS ausencia (
   lote_id BIGINT NOT NULL REFERENCES lote (id), lote_origem BIGINT NOT NULL REFERENCES lote (id),
   linha INTEGER NOT NULL, periodo TEXT NOT NULL, chave TEXT NOT NULL, valor BIGINT,
-  retirada INTEGER NOT NULL, decidido_em TEXT, voltou_em BIGINT, veio_em TEXT,
+  retirada INTEGER NOT NULL, decidido_em TEXT, voltou_em BIGINT, veio_em TEXT, erro_em TEXT,
   PRIMARY KEY (lote_id, lote_origem, linha)
 );
 CREATE TABLE IF NOT EXISTS chave_retida (
@@ -150,6 +150,7 @@ class Banco:
         for nome, coluna in (
             ("ausencia", "voltou_em BIGINT"),
             ("ausencia", "veio_em TEXT"),
+            ("ausencia", "erro_em TEXT"),
             ("alerta", "fechamento_id BIGINT"),
             ("de_para", "separa INTEGER NOT NULL DEFAULT 1"),
         ):

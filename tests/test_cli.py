@@ -99,6 +99,26 @@ def test_mapear_so_grava_o_que_foi_aprovado(pasta, samples, capsys, monkeypatch)
     assert (codigo, "Nada a mapear" in texto) == (0, True)
 
 
+def test_mapear_sem_sugestao_diz_o_proximo_passo(pasta, samples, capsys):
+    texto = (
+        (samples / "limpo.csv")
+        .read_bytes()
+        .decode("utf-8-sig")
+        .replace("vendedor", "Representante da venda", 1)
+    )
+    for titulo, esperado in (
+        ("Representante da venda", '--aceitar "Representante da venda=vendedor"'),
+        (
+            "Rep $(calc)",
+            '--aceitar "TÍTULO=vendedor"',
+        ),  # o título vem de fora e não vai para um comando pronto
+    ):
+        arquivo = pasta / "outro.csv"
+        arquivo.write_text(texto.replace("Representante da venda", titulo, 1), encoding="utf-8")
+        codigo, saida = rodar(capsys, "mapear", arquivo, "-c", "vendas")
+        assert (codigo, "Nada a mapear" in saida, esperado in saida) == (0, True, True), saida
+
+
 def test_mapear_recusa_par_que_nao_existe(pasta, samples, capsys):
     arquivo = samples / "estrutura_quebrada.csv"
     for par in ("dt_venda", "nao_tem=cnpj", "dt_venda=nao_tem"):
@@ -188,6 +208,26 @@ def test_falta_no_reenvio_pela_linha_de_comando(pasta, samples, capsys):
     assert "Nenhuma linha faltou" in rodar(capsys, "ausentes", "1")[1]
     assert rodar(capsys, "ausentes", "1", "--retirar")[0] == 3
     assert rodar(capsys, "ausentes", "2", "--retirar", "--devolver")[0] == 3
+
+
+def test_escolher_pelo_numero_da_lista(pasta, samples, capsys):
+    rodar(capsys, "load", samples / "limpo.csv", "-c", "vendas")
+    rodar(capsys, "load", samples / "reenvio_com_falta.csv", "-c", "vendas")
+    texto = rodar(capsys, "ausentes", "2")[1]
+    assert "  2. 000176 / 2 | " in texto and "--retirar --item 1" in texto
+    codigo, texto = rodar(capsys, "ausentes", "2", "--retirar", "--item", "2")
+    assert (codigo, "1 retirada do total." in texto) == (0, True)
+    assert [x.rsplit(" | ")[-1] for x in texto.splitlines() if x.startswith("  ")] == [
+        "no total",
+        "retirada",
+        "no total",
+    ]
+    assert (
+        "2 confirmadas no total."
+        in rodar(capsys, "ausentes", "2", "--devolver", "--item", "1", "--item", "3")[1]
+    )
+    for errado in (("--retirar", "--item", "4"), ("--item", "1"), ("--retirar", "--item", "0")):
+        assert rodar(capsys, "ausentes", "2", *errado)[0] == 3
 
 
 def test_retirar_de_mes_fechado_mostra_o_alerta_na_tela(pasta, samples, capsys):

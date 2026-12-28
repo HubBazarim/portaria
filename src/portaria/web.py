@@ -34,6 +34,8 @@ _CABECALHOS = {
 
 NumeroLote = Annotated[int, Field(le=2**63 - 1)]  # o maior inteiro que o SQLite aceita
 
+MarcaDeLinha = Annotated[str, Field(pattern=r"^[0-9]{1,18}\.[0-9]{1,9}$")]  # lote de origem.número da linha
+
 
 def criar_app() -> FastAPI:
     app = FastAPI(title="Portaria", docs_url=None, redoc_url=None, openapi_url=None)
@@ -175,11 +177,17 @@ def criar_app() -> FastAPI:
         lote_id: NumeroLote,
         acao: Annotated[Literal["retirar", "devolver"], Form()],
         periodo: Annotated[str, Form()] = "",
+        escolher: Annotated[bool, Form()] = False,
+        linha: Annotated[list[MarcaDeLinha] | None, Form()] = None,
     ):
+        """Sem `escolher`, vale para todas as linhas do mês. Com ele, só para as marcadas."""
+        marcadas = {tuple(map(int, x.split("."))) for x in linha or ()} if escolher else None
         try:
             with Banco(config.banco()) as banco:
                 c = servico.contrato_do_lote(banco, lote_id, config.pasta_contratos())
-                ausencias.decidir(banco, c, lote_id, retirar=acao == "retirar", periodo=periodo)
+                ausencias.decidir(
+                    banco, c, lote_id, retirar=acao == "retirar", periodo=periodo, linhas=marcadas
+                )
         except (ausencias.ErroAusencia, ErroContrato) as erro:
             return pagina_inicial(str(erro), 400)
         return RedirectResponse(f"/lotes/{lote_id}#faltas", 303)

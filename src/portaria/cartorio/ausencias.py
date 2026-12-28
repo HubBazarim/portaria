@@ -1,5 +1,6 @@
 """Linhas que vieram antes e não estão no reenvio. Faltar não prova cancelamento: uma pessoa decide."""
 
+from collections.abc import Collection
 from datetime import datetime
 
 from portaria.cartorio.registro import Vigia, expressao_mes
@@ -16,7 +17,7 @@ from portaria.core.carga import (
     visao,
 )
 from portaria.core.contrato import Contrato
-from portaria.core.devolutiva import MENOS_LINHAS, mes_por_extenso, milhar, reais
+from portaria.core.devolutiva import MENOS_LINHAS, OUTRA_PARCELA, mes_por_extenso, milhar, quantas, reais
 from portaria.core.validacao import Resultado
 
 
@@ -58,19 +59,71 @@ def anotar(banco: Banco, contrato: Contrato, lote_id: int, resultado: Resultado)
         _mudaram_de_mes(banco, contrato, lote_id, valor, len(contrato.chave)) if por_mes(contrato) else {}
     )
     ja = {(x["_lote_id"], x["_linha"]) for x in linhas}
-    faltam = []
+    com_erro: dict[tuple, set[str]] = {}
+    if por_mes(contrato):
+        for partes, mes in resultado.meses_retidos:
+            if mes:
+                com_erro.setdefault(partes, set()).add(mes)
+    novos = _meses_novos(banco, contrato, lote_id) if por_mes(contrato) and (linhas or mudaram) else {}
+    vieram = {mes for meses in com_erro.values() for mes in meses} | _meses(banco, contrato, lote_id)
+    faltam, parcelas = [], {}
     for x in [*linhas, *(x for origem, x in mudaram.items() if origem not in ja)]:
-        partes = tuple(str(x[f"k{i}"]) for i in range(len(contrato.chave)))
-        if not _retidas(contrato, resultado, partes, x["periodo"]):  # se veio com erro, só está em quarentena
-            origem = (x["_lote_id"], x["_linha"])
-            agora = mudaram[origem]["agora"] if origem in mudaram else None
-            rotulo = rotulo_chave(contrato, partes)
-            faltam.append((lote_id, *origem, x["periodo"], rotulo, x["valor"], mantidas.get(origem), agora))
+        partes, mes = tuple(str(x[f"k{i}"]) for i in range(len(contrato.chave))), x["periodo"]
+        if _retidas(contrato, resultado, partes, mes):  # se veio com erro, só está em quarentena
+            continue
+        origem, rotulo = (x["_lote_id"], x["_linha"]), rotulo_chave(contrato, partes)
+        agora = mudaram[origem]["agora"] if origem in mudaram else min(novos.get(partes, ()), default=None)
+        # O arquivo começa depois do mês antigo: é a parcela seguinte. Perguntar uma por uma faria alguém tirar tudo.
+        if origem not in mantidas and agora in novos.get(partes, ()) and mes < min(vieram):
+            parcelas.setdefault((mes, agora), []).append(rotulo)
+            continue
+        erro = None if agora else min(com_erro.get(partes, set()) - {mes}, default=None)
+        faltam.append((lote_id, *origem, mes, rotulo, x["valor"], mantidas.get(origem), agora, erro))
     banco.varios(
-        "INSERT INTO ausencia (lote_id, lote_origem, linha, periodo, chave, valor, decidido_em, veio_em, retirada) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)",
+        "INSERT INTO ausencia (lote_id, lote_origem, linha, periodo, chave, valor, decidido_em, veio_em, erro_em, "
+        "retirada) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
         faltam,
     )
+    banco.varios(
+        "INSERT INTO aviso (lote_id, linha, coluna, regra, valor, mensagem) VALUES (?, NULL, '', ?, '', ?)",
+        [
+            (lote_id, OUTRA_PARCELA, _outra_parcela(*meses, quais))
+            for meses, quais in sorted(parcelas.items())
+        ],
+    )
+
+
+def _outra_parcela(antes: str, agora: str, chaves: list[str]) -> str:
+    quais = ", ".join(chaves[:5]) + (f" e mais {milhar(len(chaves) - 5)}" if len(chaves) > 5 else "")
+    antes, agora = mes_por_extenso(antes), mes_por_extenso(agora)
+    return (
+        f"{quantas(len(chaves), 'linha', 'linhas')} de {antes} {'tem' if len(chaves) == 1 else 'têm'} agora outra em "
+        f"{agora}: {quais}. Os dois meses contam, o que é normal em parcelas. Se a data foi só corrigida, peça um "
+        f"arquivo que traga também {antes}: a linha antiga aparece para você decidir."
+    )
+
+
+def _meses(banco: Banco, contrato: Contrato, lote_id: int) -> set[str]:
+    linhas = banco.consultar(
+        "SELECT periodo FROM registro_lote WHERE lote_id = ? AND grupo = '' AND metrica = 'linhas'",
+        (lote_id,),
+    )
+    return {x["periodo"] for x in linhas}
+
+
+def _meses_novos(banco: Banco, contrato: Contrato, lote_id: int) -> dict[tuple, set[str]]:
+    """Por chave, os meses em que ela aparece neste lote e nunca tinha aparecido."""
+    dados = tabela(contrato.contrato)
+    colunas = [f'"{coluna_fisica(contrato, c)}"' for c in contrato.chave]
+    chave = ", ".join(f"n.{c} AS k{i}" for i, c in enumerate(colunas))
+    saida: dict[tuple, set[str]] = {}
+    for x in banco.consultar(
+        f'SELECT DISTINCT {chave}, {mes_na_tabela(contrato, "n")} AS mes FROM "{dados}" n WHERE n._lote_id = ? '
+        f'AND NOT EXISTS (SELECT 1 FROM "{dados}" o WHERE o._lote_id < ? AND {_iguais(contrato, "o", "n")})',
+        (lote_id, lote_id),
+    ):
+        saida.setdefault(tuple(str(x[f"k{i}"]) for i in range(len(colunas))), set()).add(x["mes"])
+    return saida
 
 
 def _retidas(contrato: Contrato, resultado: Resultado, partes: tuple, mes: str) -> int:
@@ -198,14 +251,27 @@ def _avisar_menos_linhas(banco: Banco, contrato: Contrato, lote_id: int, resulta
 
 
 def decidir(
-    banco: Banco, contrato: Contrato, lote_id: int, *, retirar: bool, periodo: str | None = None
+    banco: Banco,
+    contrato: Contrato,
+    lote_id: int,
+    *,
+    retirar: bool,
+    periodo: str | None = None,
+    linhas: Collection[tuple[int, int]] | None = None,
 ) -> int:
     """Tira do total o que faltou no lote, ou mantém nele. As linhas continuam guardadas. Diz quantas mudaram.
+
+    Com `linhas` (lote de origem e número da linha), vale só para elas, já decididas ou não.
 
     Se há linha esperando resposta, a decisão é só sobre ela: o que alguém já decidiu não muda junto. Sem nenhuma
     esperando, retirar vale para as mantidas e manter devolve as retiradas.
     """
     filtro, valores = (" AND periodo = ?", (lote_id, periodo)) if periodo is not None else ("", (lote_id,))
+    if linhas is not None:
+        if not linhas:
+            raise ErroAusencia("Marque pelo menos uma linha. Nada mudou.")
+        filtro += f" AND (lote_origem, linha) IN (VALUES {', '.join(['(?, ?)'] * len(linhas))})"
+        valores = (*valores, *(n for par in linhas for n in par))
     with banco.transacao(contrato.contrato):
         conferir_contrato(banco, contrato)
         faltas = banco.consultar(
@@ -214,6 +280,10 @@ def decidir(
         onde = f" em {periodo}" if periodo else ""
         if not faltas:
             raise ErroAusencia(f"Nenhuma linha faltou no lote {lote_id}{onde}.")
+        if linhas is not None and len(faltas) != len(set(linhas)):
+            raise ErroAusencia(
+                f"Alguma das linhas escolhidas não faltou no lote {lote_id}{onde}. Nada mudou."
+            )
         if all(x["voltou_em"] for x in faltas):
             raise ErroAusencia(
                 f"O que faltou no lote {lote_id}{onde} já voltou em outro envio. Não há o que decidir."
@@ -221,7 +291,9 @@ def decidir(
         vigia = Vigia(contrato)
         vigia.antes(banco)
         # A decisão é sobre a linha: vale para todo lote em que a mesma linha faltou, e conta uma vez só.
-        if any(x["voltou_em"] is None and not x["retirada"] and x["decidido_em"] is None for x in faltas):
+        if linhas is not None:
+            quais = "retirada = 0" if retirar else "(retirada = 1 OR decidido_em IS NULL)"
+        elif any(x["voltou_em"] is None and not x["retirada"] and x["decidido_em"] is None for x in faltas):
             quais = "retirada = 0 AND decidido_em IS NULL"
         else:
             quais = f"retirada = {int(not retirar)}"

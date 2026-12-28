@@ -71,7 +71,8 @@ Faltar no arquivo não prova cancelamento. A Portaria mostra o que não veio, e 
 FALTOU em 2026-10: 3 linhas que vieram antes não estão neste arquivo (R$ 20.602,14): 000104 / 3, 000176 / 2, 000333 / 3.
 ```
 
-`portaria ausentes 2 --retirar` tira do total todas as que faltaram no lote 2 (com `--periodo`, só as de um mês).
+`portaria ausentes 2 --retirar` tira do total todas as que faltaram no lote 2 (com `--periodo`, só as de um mês;
+com `--item 1`, só a linha 1 da lista). Na página, dá para marcar uma a uma.
 `--devolver` diz que não foram canceladas: elas ficam no total, e a pergunta não volta no próximo envio. Uma decisão nova
 não mexe no que já foi decidido enquanto houver linha esperando resposta. Para ver acontecer, carregue `samples/limpo.csv`
 e depois `samples/reenvio_com_falta.csv`.
@@ -80,7 +81,7 @@ Há contratos em que a chave se repete, como um recibo pago em duas parcelas. Ne
 faltou, então o envio novo troca o conjunto: todas as linhas daquele recibo **no mês que veio**. Se vierem menos linhas, a
 diferença sai do total, e a Portaria avisa com o antes e o depois. Os outros meses não são tocados
 (`samples/comissoes_sem_parcela.csv`, depois de `samples/comissoes.xlsx`). Se o recibo aparece em outro mês, a Portaria
-pergunta se a data foi corrigida ou se são duas parcelas.
+pergunta se a data foi corrigida ou se são duas parcelas. Se chega só o mês seguinte, ela apenas avisa.
 
 ### Por que os dois totais não batem (v1.2)
 
@@ -213,7 +214,7 @@ abre em http://127.0.0.1:8000 (se a porta estiver ocupada, defina `PORTARIA_PORT
 | `portaria mapear arq.csv -c vendas` | sugere o de-para quando o título de uma coluna mudou |
 | `portaria historico vendas` | lotes recebidos |
 | `portaria fechar vendas 2026-10` | fotografa o mês; mudança depois disso gera alerta |
-| `portaria ausentes 2 --retirar` | tira do total o que faltou no lote 2; com `--devolver`, mantém ou devolve |
+| `portaria ausentes 2 --retirar` | tira do total o que faltou no lote 2; com `--devolver`, mantém ou devolve; com `--item 1`, só a linha 1 |
 | `portaria comparar 1 2` | explica a diferença entre dois lotes e grava o relatório em cascata |
 | `portaria chaves sugerir\|revisar\|decisoes\|desfazer\|reabrir clientes` | acha clientes repetidos, com decisão humana |
 | `portaria mcp` | servidor para agentes de IA, só com somas |

@@ -15,7 +15,8 @@ from .validacao import Resultado
 
 _LIMITE_MENSAGEM = 100
 MENOS_LINHAS = "menos_linhas_na_chave"
-_INTERNOS = (LINHAS_DE_VOLTA, LINHAS_FORA)
+OUTRA_PARCELA = "outra_parcela"
+_INTERNOS = (LINHAS_DE_VOLTA, LINHAS_FORA, OUTRA_PARCELA)
 STATUS = {
     "ACEITO": "Arquivo aceito",
     "COM_QUARENTENA": "Aceito em parte",
@@ -34,6 +35,12 @@ class Falta:
     periodo: str
     vieram: int
     linhas: list[dict]
+    por_mes: bool = False  # parcelas: a mesma chave pode estar no arquivo, em outro mês
+
+    @property
+    def para_escolher(self) -> list[dict]:
+        """As que esperam resposta primeiro: em lista longa, são elas que precisam aparecer."""
+        return sorted(self.linhas, key=lambda x: not _aberta(x))
 
     @property
     def faltaram(self) -> int:
@@ -99,12 +106,16 @@ class Falta:
 
     @property
     def parcial(self) -> bool:
-        return 0 < self.vieram < self.faltaram
+        return 0 < self.vieram < self.faltaram - len(self.mudaram_de_mes)
 
     @property
     def mudaram_de_mes(self) -> list[dict]:
         """A mesma chave veio agora em outro mês: data corrigida, ou outra parcela."""
         return [x for x in self.linhas if x["veio_em"]]
+
+    @property
+    def mudaram_abertas(self) -> list[dict]:
+        return [x for x in self._abertas if x["veio_em"]]
 
 
 @dataclass
@@ -129,6 +140,7 @@ class Devolutiva:
     vieram: dict[str, int] = field(default_factory=dict)  # período -> linhas aceitas neste lote
     internos: list[dict] = field(default_factory=list)  # para quem opera, não para quem enviou
     chave: str = ""  # nomes das colunas da chave
+    por_mes: bool = False  # contrato de parcelas
     superadas: int = 0
     versao_anterior: int | None = None
 
@@ -211,7 +223,7 @@ class Devolutiva:
         por_mes: dict[str, list[dict]] = {}
         for a in self.ausentes:
             por_mes.setdefault(a["periodo"], []).append(a)
-        return [Falta(mes, self.vieram.get(mes, 0), linhas) for mes, linhas in por_mes.items()]
+        return [Falta(mes, self.vieram.get(mes, 0), linhas, self.por_mes) for mes, linhas in por_mes.items()]
 
 
 def de_resultado(r: Resultado) -> Devolutiva:
@@ -249,6 +261,7 @@ def do_banco(banco: Banco, lote_id: int) -> Devolutiva | None:
     }
     dados = lote[0]
     base = banco.consultar("SELECT base FROM base_total WHERE contrato = ?", (dados["contrato"],))
+    regra = json.loads(base[0]["base"]) if base else None
     return Devolutiva(
         arquivo=dados["arquivo"],
         contrato=dados["contrato"],
@@ -268,17 +281,24 @@ def do_banco(banco: Banco, lote_id: int) -> Devolutiva | None:
         ),
         encolheram=[o for o in itens["aviso"] if o["regra"] == MENOS_LINHAS],
         internos=[o for o in itens["aviso"] if o["regra"] in _INTERNOS],
-        chave=" / ".join(json.loads(base[0]["base"])["chave"]) if base else "",
+        chave=" / ".join(regra["chave"]) if regra else "",
+        por_mes=bool(regra and regra["por_mes"]),
         alertas=banco.consultar(
             "SELECT periodo, grupo, metrica, fechado, antes, depois FROM alerta WHERE lote_id = ? "
             "ORDER BY periodo, grupo, metrica",
             (lote_id,),
         ),
-        ausentes=banco.consultar(
-            "SELECT periodo, chave, valor, retirada, voltou_em, decidido_em, veio_em FROM ausencia WHERE lote_id = ? "
-            "ORDER BY periodo, lote_origem, linha",
-            (lote_id,),
-        ),
+        ausentes=[
+            x | {"item": i}  # o número que a pessoa digita em --item; a ordem não muda depois da carga
+            for i, x in enumerate(
+                banco.consultar(
+                    "SELECT periodo, chave, valor, retirada, voltou_em, decidido_em, veio_em, erro_em, lote_origem, "
+                    "linha FROM ausencia WHERE lote_id = ? ORDER BY periodo, lote_origem, linha",
+                    (lote_id,),
+                ),
+                1,
+            )
+        ],
         vieram={
             x["periodo"]: x["valor"]
             for x in banco.consultar(
@@ -361,19 +381,30 @@ def ambiente(html: bool) -> Environment:
 
 def falta_em_texto(f: Falta) -> str:
     """A mesma frase no terminal e na mensagem para quem enviou."""
-    uma, n = f.faltaram == 1, milhar(f.faltaram)
-    quais = ", ".join(_plano(x["chave"]) for x in f.linhas[:5]) + (" e outras" if f.faltaram > 5 else "")
+    quais = ", ".join(map(_com_erro, f.linhas[:5])) + (" e outras" if f.faltaram > 5 else "")
     valor = f" ({reais(f.valor)})" if f.valor is not None else ""
-    frase = (
-        f"{f.periodo}: " * bool(f.periodo)
-        + (f"{n} linha que veio antes não está" if uma else f"{n} linhas que vieram antes não estão")
-        + f" neste arquivo{valor}: {quais}."
-    )
+    frase = f"{f.periodo}: " * bool(f.periodo) + _nao_vieram(f, f.faltaram) + f"{valor}: {quais}."
     if f.parcial and f.abertas:
         frase += f" Parece que o arquivo veio incompleto: trouxe {milhar(f.vieram)}."
-    if f.mudaram_de_mes and f.abertas:
-        frase += f" {_mudou_de_mes(f.mudaram_de_mes)}."
+    if f.mudaram_abertas:
+        frase += f" {_mudou_de_mes(f.mudaram_abertas)}."
     return f"{frase} {f.situacao}"
+
+
+def _nao_vieram(f: Falta, n: int) -> str:
+    if f.por_mes:
+        return quantas(
+            n,
+            "linha que veio antes neste mês não veio agora",
+            "linhas que vieram antes neste mês não vieram agora",
+        )
+    return quantas(n, "linha que veio antes não está", "linhas que vieram antes não estão") + " neste arquivo"
+
+
+def _com_erro(linha: dict) -> str:
+    """A chave. Se ela veio em outro mês, mas ficou em quarentena, diz onde."""
+    onde = f" (veio em {mes_por_extenso(linha['erro_em'])}, com erro)" if linha["erro_em"] else ""
+    return _plano(linha["chave"]) + onde
 
 
 def _mudou_de_mes(linhas: list[dict]) -> str:
@@ -392,17 +423,16 @@ def _perguntas_da_falta(f: Falta, chave: str) -> list[str]:
     nome = f" ({chave})" if chave else ""
 
     def resumo(linhas: list[dict]) -> tuple[str, str]:
-        quais = ", ".join(_plano(x["chave"]) for x in linhas[:10])
+        quais = ", ".join(map(_com_erro, linhas[:10]))
         quais += f" e mais {milhar(len(linhas) - 10)}" if len(linhas) > 10 else ""
         valores = [x["valor"] for x in linhas if x["valor"] is not None]
         return quais, f", no valor de {reais(sum(valores))}" if valores else ""
 
     if linhas := [x for x in f._abertas if not x["veio_em"]]:
         uma, (quais, valor) = len(linhas) == 1, resumo(linhas)
-        n = quantas(len(linhas), "linha que veio antes não está", "linhas que vieram antes não estão")
         incompleto = f"Faltou mais do que veio ({milhar(f.vieram)}): confira se este é o arquivo certo. "
         saida.append(
-            f"{mes}{n} neste arquivo{valor}{nome}: {quais}. {incompleto if f.parcial else ''}"
+            f"{mes}{_nao_vieram(f, len(linhas))}{valor}{nome}: {quais}. {incompleto if f.parcial else ''}"
             + (
                 "Ela foi cancelada ou faltou por engano? Até a sua resposta, ela continua no total."
                 if uma

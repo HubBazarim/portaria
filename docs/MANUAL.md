@@ -188,10 +188,12 @@ portaria fechar pedidos 2026-10 --refazer
 Um arquivo novo de outubro chegou sem três vendas que estavam no anterior. Foram canceladas ou alguém esqueceu? A
 Portaria não adivinha: **as vendas continuam no total até alguém decidir**.
 
-![Bloco da página com três linhas que faltaram e os dois botões de decisão](faltas.png)
+![Bloco da página com três linhas que faltaram, os botões para todas e a lista para marcar uma a uma](faltas.png)
 
-- **Foram canceladas: tirar do total.** Elas saem da soma, mas nada é apagado.
-- **Não foram canceladas: manter no total.** A pergunta não volta no próximo envio.
+- **Todas foram canceladas: tirar do total.** Elas saem da soma, mas nada é apagado.
+- **Nenhuma foi cancelada: manter no total.** A pergunta não volta no próximo envio.
+- **Umas sim, outras não?** Abra **Decidir linha por linha**, marque as canceladas e clique em **Tirar as marcadas do total**.
+  Depois faça o mesmo com as que ficam.
 
 Dá para mudar de ideia na mesma tela. Pelo PowerShell, para o lote 2:
 
@@ -201,11 +203,15 @@ portaria ausentes 2 --retirar
 portaria ausentes 2 --devolver
 ```
 
-Acrescente `--periodo 2026-10` para decidir só sobre um mês.
+O primeiro comando mostra a lista numerada. Acrescente `--item 1` para decidir só sobre a linha 1 (pode repetir:
+`--item 1 --item 3`) ou `--periodo 2026-10` para decidir só sobre um mês.
 
 **Contratos com parcelas** (`chave_repetida: avisar`) funcionam um pouco diferente. O arquivo novo troca todas as linhas
 daquele recibo no mês que veio, e a Portaria avisa se vieram menos. Se um recibo aparece em outro mês, ela pergunta se a
-data foi corrigida ou se são duas parcelas.
+data foi corrigida ou se são duas parcelas. Quando chega só o mês seguinte, isso é normal, e ela apenas avisa.
+
+Com `linha_ausente: ignorar`, a Portaria não faz nenhuma dessas perguntas. Uma parcela com a data corrigida para outro mês
+conta nos dois: só use essa opção se cada arquivo traz apenas novidades.
 
 ## 8. Dois totais que não batem
 
@@ -235,7 +241,8 @@ Sem as linhas do outro lado, a Portaria mostra a diferença e algumas pistas, ma
 portaria mapear "arquivo.csv" -c pedidos
 ```
 
-Ela pergunta uma coluna por vez; responda `s` ou `n`. Para dizer direto:
+Ela pergunta uma coluna por vez; responda `s` ou `n`. Se não achar nenhum título parecido, ela mostra o comando para você
+dizer direto qual é a coluna:
 
 ```powershell
 portaria mapear "arquivo.csv" -c pedidos --aceitar "Representante da venda=vendedor"
@@ -330,7 +337,7 @@ uso, `4` falha inesperada.
 | `portaria mapear arquivo.csv -c pedidos` | ensina um título novo |
 | `portaria historico` | lista os lotes, do mais novo para o mais antigo |
 | `portaria fechar pedidos 2026-10` | fotografa o mês; `--refazer` troca a fotografia |
-| `portaria ausentes 2` | mostra o que faltou no lote 2; `--retirar` e `--devolver` decidem |
+| `portaria ausentes 2` | mostra o que faltou no lote 2; `--retirar` e `--devolver` decidem; ver a parte 7 |
 | `portaria comparar 1 2` | explica a diferença entre dois lotes |
 | `portaria chaves sugerir clientes` | procura clientes repetidos; ver a parte 10 |
 | `portaria mcp` | deixa um agente de IA consultar somas; ver [cortina.md](cortina.md) |

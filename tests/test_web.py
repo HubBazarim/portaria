@@ -134,6 +134,25 @@ def test_retirar_e_devolver_na_pagina(cliente, samples):
     assert outro_site.status_code == 403
 
 
+def test_escolher_linha_por_linha_na_pagina(cliente, samples):
+    enviar(cliente, samples / "limpo.csv")
+    pagina = enviar(cliente, samples / "reenvio_com_falta.csv").text
+    marcas = re.findall(r'type="checkbox" name="linha" value="([^"]+)"', pagina)
+    assert len(marcas) == 3 and "Decidir linha por linha" in pagina and "checked" not in pagina
+    dados = {"periodo": "2026-10", "escolher": "1"}
+    r = cliente.post("/lotes/2/ausentes", data=dados | {"acao": "retirar", "linha": marcas[:2]})
+    assert "2 foram retiradas do total; 1 continua no total até alguém decidir." in r.text
+    assert "Tirar do total a que espera decisão" in r.text and "Todas foram canceladas" not in r.text
+    r = cliente.post("/lotes/2/ausentes", data=dados | {"acao": "devolver", "linha": marcas[2:]})
+    assert "2 foram retiradas do total; 1 foi confirmada e segue no total." in r.text
+    vazio = cliente.post("/lotes/2/ausentes", data=dados | {"acao": "retirar"})
+    assert (vazio.status_code, "Marque pelo menos uma linha" in vazio.text) == (400, True)
+    for ruim in ("1", "a.b", "1.2.3", "-1.2", "1.99999", "9" * 30 + ".1"):
+        r = cliente.post("/lotes/2/ausentes", data=dados | {"acao": "retirar", "linha": ruim})
+        assert r.status_code in (400, 422)
+    assert "1 foi confirmada" in cliente.get("/lotes/2").text
+
+
 def test_arquivo_antigo_so_volta_a_valer_se_a_pessoa_marcar(cliente, samples):
     enviar(cliente, samples / "limpo.csv")
     assert "versão mais nova" not in enviar(cliente, samples / "limpo.csv").text

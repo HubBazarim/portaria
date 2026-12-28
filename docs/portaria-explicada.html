@@ -45,7 +45,7 @@ p:has(+ pre), p:has(+ img), p:has(+ p > img) { break-after: avoid; } p > img[src
 <tr><td>Linha com erro</td><td>Separa a linha, diz o motivo e escreve a mensagem para quem enviou. Você copia e envia.</td></tr>
 <tr><td>O mesmo arquivo chega duas vezes</td><td>Grava uma vez só.</td></tr>
 <tr><td>Um mês fechado mudou</td><td>Mostra o valor de antes e o de depois e pergunta se a mudança era esperada.</td></tr>
-<tr><td>Uma venda sumiu do arquivo novo</td><td>Mantém a venda no total e avisa. Uma pessoa decide se ela sai.</td></tr>
+<tr><td>Uma venda sumiu do arquivo novo</td><td>Mantém a venda no total e avisa. Uma pessoa decide, linha por linha, o que sai.</td></tr>
 <tr><td>Dois totais não batem</td><td>Explica a diferença: o que entrou, o que saiu, o que mudou. O que sobra aparece como "não explicado".</td></tr>
 <tr><td>O título da coluna mudou</td><td>Sugere a correspondência e só grava com a sua aprovação.</td></tr>
 <tr><td>O mesmo cliente com três nomes</td><td>Une sozinha só CNPJ idêntico. Nome parecido vai para uma fila, e uma pessoa decide.</td></tr>
@@ -70,7 +70,7 @@ p:has(+ pre), p:has(+ img), p:has(+ p > img) { break-after: avoid; } p > img[src
 <tr><td>Docker</td><td>subir página e banco juntos</td><td>Um comando monta tudo igual em qualquer computador. É opcional.</td></tr>
 <tr><td>Ollama</td><td>sugerir títulos de coluna</td><td>O modelo de IA roda no seu computador e recebe só títulos e tipos, nunca valores. É opcional.</td></tr>
 <tr><td>MCP</td><td>atender agentes de IA</td><td>É um padrão aberto para ligar agentes a ferramentas. Aqui só saem somas. É opcional.</td></tr>
-<tr><td>pytest, Hypothesis e Ruff</td><td>testes e qualidade</td><td>São mais de 580 testes nos dois bancos, parte deles com casos sorteados.</td></tr></tbody></table>
+<tr><td>pytest, Hypothesis e Ruff</td><td>testes e qualidade</td><td>São mais de 600 testes nos dois bancos, parte deles com casos sorteados.</td></tr></tbody></table>
 <p><strong>Dinheiro</strong> é guardado em centavos inteiros. Com número decimal comum de computador, somas longas acumulam diferenças de centavos.</p>
 <h3>Onde a IA entra, e onde não entra</h3>
 <p>Conferir, separar, somar e comparar são regras fixas: o mesmo arquivo dá sempre o mesmo resultado. A IA só sugere a qual coluna um título novo corresponde. No teste com 21 títulos, o modelo qwen3 4B acertou os 21, mas também ligou 6 de 8 colunas que não deviam ser ligadas. Por isso ela sugere, e uma pessoa aprova.</p>
@@ -81,7 +81,7 @@ p:has(+ pre), p:has(+ img), p:has(+ p > img) { break-after: avoid; } p > img[src
 
 <h2>Um mês de uso, na prática</h2>
 <ol><li>O comercial manda a planilha de outubro. Você abre a página, escolhe o arquivo e clica em <strong>Conferir e gravar</strong>.</li><li>Entram 774 linhas, e 28 ficam separadas. Você copia a mensagem pronta e responde o e-mail.</li><li>A correção chega. Você grava o arquivo novo, e ele substitui a versão anterior daquelas linhas.</li><li>Com os números conferidos, você fecha outubro.</li><li>Em novembro, chega um reenvio de outubro com três vendas a menos. A Portaria mostra quais são, quanto somam e espera a sua decisão.</li></ol>
-<img src="faltas.png" alt="Bloco da página com três linhas que faltaram e os botões de decisão" style="width:78%">
+<img src="faltas.png" alt="Bloco da página com três linhas que faltaram e os botões de decisão" style="width:54%">
 
 <h2>O que foi medido, e o que ainda não se sabe</h2>
 <table><thead><tr><th style="width:44%">Medida</th><th>Resultado</th></tr></thead><tbody><tr><td>Erros plantados nos arquivos de teste</td><td>todos encontrados, nas 36 regras, sem alarme falso</td></tr><tr><td>100 mil linhas em CSV</td><td>4 a 5 segundos (i5-10400F, 16 GB)</td></tr><tr><td>100 mil linhas em Excel</td><td>17 a 21 segundos, na mesma máquina</td></tr></tbody></table>
@@ -93,5 +93,5 @@ p:has(+ pre), p:has(+ img), p:has(+ p > img) { break-after: avoid; } p > img[src
 .venv\Scripts\python -m pip install -c constraints.txt -e .
 .venv\Scripts\portaria serve</pre>
 <p>Escolha <code>samples\erros_de_linha.csv</code>, o contrato <code>vendas</code> e clique em <strong>Conferir sem gravar</strong>. O passo a passo completo está no manual, em <code>docs\MANUAL.md</code>.</p>
-<p style="color:#535d75">Versão 1.9, dezembro de 2026.</p></div>
+<p style="color:#535d75">Versão 1.10, dezembro de 2026.</p></div>
 </body></html>

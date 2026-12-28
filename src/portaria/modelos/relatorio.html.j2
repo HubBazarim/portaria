@@ -32,7 +32,7 @@
 {% elif d.erros %}<li><p>Peça a {{ d.remetente }} a correção de {{ d.quarentena | milhar }} {{ "linha" if d.quarentena == 1 else "linhas" }}. {% if previa %}As outras {{ d.aceitas | milhar }} podem entrar.{% else %}As outras {{ d.aceitas | milhar }} já foram gravadas.{% endif %}</p><p class="ir"><a href="#corrigir">Ver o que corrigir</a>{% if not previa %}<a href="#mensagem">Copiar a mensagem pronta</a><a href="/lotes/{{ d.lote_id }}/quarentena.csv">Baixar a lista em CSV</a>{% endif %}</p></li>
 {% endif %}
 {% if d.alertas %}<li><p>Confirme com {{ d.remetente }} a mudança em {% for p in d.fechados %}{{ p | mes }}{{ ", " if not loop.last }}{% endfor %}. O mês já estava fechado, e o número novo já está valendo.</p><p class="ir"><a href="#fechado">Ver o que mudou</a></p></li>{% endif %}
-{% if abertas %}{% set n = abertas | sum(attribute="abertas") %}<li><p>Decida sobre {{ n | milhar }} {{ "linha que veio" if n == 1 else "linhas que vieram" }} antes e não {{ "está" if n == 1 else "estão" }} neste arquivo.</p><p class="ir"><a href="#faltas">Ver e decidir</a></p></li>{% endif %}
+{% if abertas %}{% set n = abertas | sum(attribute="abertas") %}<li><p>Decida sobre {{ n | milhar }} {{ "linha que veio" if n == 1 else "linhas que vieram" }} antes e {% if d.por_mes %}não {{ "veio" if n == 1 else "vieram" }} agora no mesmo mês{% else %}não {{ "está" if n == 1 else "estão" }} neste arquivo{% endif %}.</p><p class="ir"><a href="#faltas">Ver e decidir</a></p></li>{% endif %}
 
 {% if d.encolheram %}{% set n = d.encolheram | length %}<li><p>Confirme {{ n | milhar }} {{ "item que veio" if n == 1 else "itens que vieram" }} com menos linhas que antes. As que não vieram já saíram do total.</p><p class="ir"><a href="#encolheram">Ver quais</a></p></li>{% endif %}
 {% if d.avisos and d.status != "REJEITADO" %}<li><p>Confira {{ d.avisos | length | milhar }} {{ "ponto que não impede" if d.avisos | length == 1 else "pontos que não impedem" }} a entrada.</p><p class="ir"><a href="#avisos">Ver os avisos</a></p></li>{% endif %}
@@ -76,19 +76,29 @@
 {% endfor %}
 {% endif %}
 {% if d.faltas %}
-<h2 id="faltas">Vieram antes e não estão neste arquivo</h2>
+<h2 id="faltas">{{ "Vieram antes e não vieram agora no mesmo mês" if d.por_mes else "Vieram antes e não estão neste arquivo" }}</h2>
 <p class="sub">Faltar não prova cancelamento. Confirme com quem enviou antes de escolher; você pode mudar a escolha aqui mesmo.{% if d.erros %} Linha que veio com erro e está em quarentena não aparece aqui: para ela, vale a versão anterior até a correção.{% endif %}</p>
 <ul class="faltas folha">{% for f in d.faltas %}
 <li><h3>{{ (f.periodo | mes | capitalize) or "Todo o arquivo" }}</h3>
 {% set mudaram = f.mudaram_de_mes | length == f.faltaram %}
 <p>{% if mudaram %}{{ f.faltaram | quantas("linha deste mês veio agora", "linhas deste mês vieram agora") }} em outro mês.{% else %}{{ "Faltou" if f.faltaram == 1 else "Faltaram" }} {{ f.faltaram | milhar }} e vieram {{ f.vieram | milhar }}.{% endif %}{% if f.valor is not none %} {% if mudaram %}{{ "Vale" if f.faltaram == 1 else "Somam" }}{% else %}{{ "A que faltou vale" if f.faltaram == 1 else "As que faltaram somam" }}{% endif %} <strong>{{ f.valor | reais }}</strong>.{% endif %} {{ f.situacao }}</p>
-{% if f.mudaram_de_mes and f.abertas %}<p>Se a data foi só corrigida, tire do total a linha antiga. Se são duas parcelas, mantenha.</p>{% endif %}
+{% set misto = f.mudaram_de_mes and not mudaram %}
+{% if f.mudaram_abertas %}<p>{% if misto %}{{ f.mudaram_abertas | length | quantas("linha veio", "linhas vieram") }} agora em outro mês. {% endif %}Se a data foi só corrigida, tire do total a linha antiga. Se são duas parcelas, mantenha.</p>{% endif %}
 {% if f.abertas and f.valor_aberto is not none %}<p>Se tirar do total, ele diminui {{ f.valor_aberto | reais }}.</p>{% endif %}
 {% if f.parcial and f.abertas %}<p class="ponto"><strong>Faltou mais do que veio: o arquivo parece incompleto.</strong></p>{% endif %}
-<details><summary>Ver as linhas</summary><ul>{% for x in f.linhas[:200] %}<li>{{ x.chave }}{% if x.veio_em %}, agora em {{ x.veio_em | mes }}{% endif %}{% if x.valor is not none %}, {{ x.valor | reais }}{% endif %}{% if x.voltou_em %} (voltou no lote {{ x.voltou_em }}){% elif x.retirada %} (retirada){% elif x.decidido_em %} (mantida){% endif %}</li>{% endfor %}</ul>{% if f.faltaram > 200 %}<p class="sub">Mostrando 200 de {{ f.faltaram | milhar }}.</p>{% endif %}</details>
-{% if web is defined and f.voltaram < f.faltaram %}<form method="post" action="/lotes/{{ d.lote_id }}/ausentes"><input type="hidden" name="periodo" value="{{ f.periodo }}">
-<div class="botoes">{% if f.abertas or f.mantidas %}<button name="acao" value="retirar">{{ "A data foi corrigida: tirar a antiga" if mudaram else "As mantidas foram canceladas: tirar do total" if f.retiradas and not f.abertas else "Foram canceladas: tirar do total" }}</button>{% endif %}
-{% if f.abertas or f.retiradas %}<button name="acao" value="devolver">{{ "Devolver ao total" if not f.abertas else "São duas parcelas: manter" if mudaram else "Não foram canceladas: manter no total" }}</button>{% endif %}</div></form>{% endif %}</li>
+{% set decide = web is defined and f.voltaram < f.faltaram %}
+{% set escolhe = decide and f.faltaram - f.voltaram > 1 %}
+{% set parte = 0 < f.abertas < f.faltaram - f.voltaram %}{% set resto = "a que espera decisão" if f.abertas == 1 else "as que esperam decisão" %}
+{% if decide %}<form method="post" action="/lotes/{{ d.lote_id }}/ausentes"><input type="hidden" name="periodo" value="{{ f.periodo }}">
+<div class="botoes">{% if f.abertas or f.mantidas %}<button name="acao" value="retirar">{{ "Tirar do total " ~ resto if parte else "A data foi corrigida: tirar a antiga" if mudaram and not escolhe else "As datas foram corrigidas: tirar as antigas" if mudaram else "As mantidas foram canceladas: tirar do total" if f.retiradas and not f.abertas else "Tirar todas do total" if misto else "Todas foram canceladas: tirar do total" if escolhe else "Foi cancelada: tirar do total" }}</button>{% endif %}
+{% if f.abertas or f.retiradas %}<button name="acao" value="devolver">{{ "Devolver ao total" if not f.abertas else "Manter no total " ~ resto if parte else "São duas parcelas: manter" if mudaram and not escolhe else "São parcelas diferentes: manter todas" if mudaram else "Manter todas no total" if misto else "Nenhuma foi cancelada: manter no total" if escolhe else "Não foi cancelada: manter no total" }}</button>{% endif %}</div></form>{% endif %}
+{% macro linha(x) %}{{ x.chave }}{% if x.veio_em %}, agora em {{ x.veio_em | mes }}{% elif x.erro_em %}, veio em {{ x.erro_em | mes }} com erro{% endif %}{% if x.valor is not none %}, {{ x.valor | reais }}{% endif %}{% if x.voltou_em %} (voltou no lote {{ x.voltou_em }}){% elif x.retirada %} (retirada){% elif x.decidido_em %} (mantida){% endif %}{% endmacro %}
+<details{{ " open" if escolhe and (misto or parte) }}><summary>{{ "Decidir linha por linha" if escolhe else "Ver a linha" if f.faltaram == 1 else "Ver as linhas" }}</summary>
+{% if escolhe %}<form method="post" action="/lotes/{{ d.lote_id }}/ausentes"><input type="hidden" name="periodo" value="{{ f.periodo }}"><input type="hidden" name="escolher" value="1">
+<ul class="marcar">{% for x in f.para_escolher[:200] %}<li>{% if x.voltou_em %}{{ linha(x) }}{% else %}<label><input type="checkbox" name="linha" value="{{ x.lote_origem }}.{{ x.linha }}"><span>{{ linha(x) }}</span></label>{% endif %}</li>{% endfor %}</ul>
+{% if f.faltaram > 200 %}<p class="sub">Mostrando 200 de {{ f.faltaram | milhar }}. As que esperam decisão aparecem primeiro.</p>{% endif %}
+<div class="botoes"><button name="acao" value="retirar">Tirar as marcadas do total</button><button name="acao" value="devolver">Manter as marcadas no total</button></div></form>
+{% else %}<ul>{% for x in f.linhas[:200] %}<li>{{ linha(x) }}</li>{% endfor %}</ul>{% if f.faltaram > 200 %}<p class="sub">Mostrando 200 de {{ f.faltaram | milhar }}.</p>{% endif %}{% endif %}</details></li>
 {% endfor %}</ul>
 {% endif %}
 {% if d.encolheram %}

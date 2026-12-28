@@ -140,7 +140,8 @@ A mesma revisão conferiu a v1.5 e achou 1 problema grave, 5 médios e 9 leves. 
     a falta em outro; em banco da v1.7, trocar a coluna de valor logo após atualizar mudava mês fechado em silêncio.
 - Achado durante a correção, antes de entregar: a primeira carga em um banco criado até a v1.6 falharia, porque a visão
   daquela época não tinha o número da linha. Bancos criados pela v1.5, v1.6 e v1.7 foram abertos nos dois bancos.
-- 585 testes passam em SQLite e PostgreSQL. 13 testes, medidos em SQLite, falham no código da v1.8.
+- 585 testes passam em SQLite e PostgreSQL. 13 testes, medidos em SQLite, falham no código da v1.8
+  (14 com o do `mapear`, que entrou depois).
 - Os roteiros da revisão rodaram de novo nos dois bancos. O sorteio de cargas e decisões passou em 378 sequências (321 em
   SQLite, 57 em PostgreSQL). O modelo que confere o sorteio foi reescrito para as regras novas; com ele, 13 de 60 sequências
   falham no código da v1.8.
@@ -155,7 +156,7 @@ A mesma revisão conferiu a v1.5 e achou 1 problema grave, 5 médios e 9 leves. 
 - Não testado: Firefox e Safari.
 
 ### v1.9.1: carga lenta no PostgreSQL
-- **Conferência da v1.9:** 1 grave, 1 médio e 5 leves. Esta versão corrige o grave. Os outros ainda estão em aberto.
+- **Conferência da v1.9:** 1 grave, 1 médio e 5 leves. Esta versão corrige o grave; os outros foram para a v1.10.
 - Grave: em contrato de parcelas, no PostgreSQL, a carga comum de um mês levava minutos. O lote recém-gravado não estava nas
   estatísticas do banco, que escolhia o caminho mais lento para procurar parcelas que mudaram de mês. Nenhum dado ficava errado.
 - Agora a Portaria roda `ANALYZE` na tabela logo depois de gravar as linhas. Tempo do quarto mês, com as estatísticas em dia:
@@ -168,3 +169,16 @@ A mesma revisão conferiu a v1.5 e achou 1 problema grave, 5 médios e 9 leves. 
 
 - Reenvio, 5.000 parcelas trocando de mês, fechamento e decisões: até 1,3 s cada.
 - 587 testes passam em SQLite e PostgreSQL. O teste novo falha no PostgreSQL sem o conserto.
+
+### v1.10: uma resposta por linha
+- Médio da conferência da v1.9: duas linhas que faltaram no mesmo mês só aceitavam uma resposta para as duas. Agora a página
+  deixa marcar linha por linha, e o comando aceita `--item`.
+- Leves: parcela que veio em outro mês, certa ou com erro, não é mais descrita como fora do arquivo; a segunda parcela de todos
+  vira um aviso, e não uma pergunta por linha; o limite de `linha_ausente: ignorar` está escrito na D10 e no manual;
+  `portaria mapear` sem sugestão mostra o próximo comando; a conta de testes da v1.9 foi explicada.
+- Achado durante a correção: a primeira versão do aviso também calava uma data corrigida em arquivo com vários meses. O roteiro
+  da conferência pegou, e virou teste.
+- 606 testes passam em SQLite e PostgreSQL. O sorteio de cargas e decisões passou em 269 sequências (242 em SQLite, 27 em
+  PostgreSQL), com 223 decisões linha por linha. O modelo foi adaptado às regras novas.
+- Um banco da v1.9.1 abre nos dois bancos e aceita a escolha por linha. Quarto mês com 10.000 recibos no PostgreSQL: 2,2 s.
+- Clique conferido em um navegador baseado no Chromium, com tema claro, escuro e largura de celular. Não testado: Firefox e Safari.

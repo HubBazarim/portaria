@@ -1,6 +1,7 @@
 """Linha de comando. Saída: 0 tudo aceito, 1 há quarentena, 2 lote rejeitado, 3 erro de uso, 4 falha inesperada."""
 
 import os
+import re
 import socket
 import sys
 from collections.abc import Sequence
@@ -195,6 +196,14 @@ def mapear(
     if not aprovados:
         sobra = f" Ainda faltam: {', '.join(faltando)}." if faltando else ""
         typer.echo(f"Nada a mapear.{sobra}")
+        if faltando and titulos:
+            typer.echo(f"Títulos do arquivo sem coluna no contrato: {', '.join(map(repr, titulos))}.")
+            # O título vem de fora: só entra em um comando pronto para copiar se for texto simples.
+            titulo = next((t for t in titulos if re.fullmatch(r"[\w .,/()-]+", t)), "TÍTULO")
+            typer.echo(
+                "Se um deles é a coluna que falta, diga qual. Exemplo: "
+                f'portaria mapear "{arquivo}" -c {contrato} --aceitar "{titulo}={faltando[0]}"'
+            )
         return
     novo = mapeamento.gravar_apelidos(caminho, aprovados)
     plural = "apelido gravado" if len(aprovados) == 1 else "apelidos gravados"
@@ -262,14 +271,30 @@ def ausentes(
         bool, typer.Option("--devolver", help="Mantém no total, ou desfaz a retirada.")
     ] = False,
     periodo: Annotated[str | None, typer.Option(help="Só um mês, como 2027-01.")] = None,
+    item: Annotated[
+        list[int] | None, typer.Option(help="Só esta linha, pelo número dela na lista. Pode repetir.")
+    ] = None,
 ) -> None:
     """Mostra o que veio antes e faltou neste lote. Você decide se sai do total."""
     if retirar and devolver:
         raise ErroUso("Escolha --retirar ou --devolver, um dos dois.")
+    if item and not (retirar or devolver):
+        raise ErroUso("Com --item, diga também --retirar ou --devolver.")
     with Banco(config.banco()) as banco:
         c = servico.contrato_do_lote(banco, lote, config.pasta_contratos())
         if retirar or devolver:
-            mudou = ausencias.decidir(banco, c, lote, retirar=retirar, periodo=periodo)
+            escolhidas = None
+            if item:
+                existem = {
+                    x["item"]: (x["lote_origem"], x["linha"])
+                    for x in devolutiva.do_banco(banco, lote).ausentes
+                }
+                if fora := sorted(set(item) - set(existem)):
+                    raise ErroUso(
+                        f"Não há item {', '.join(map(str, fora))} no lote {lote}. Veja os números com: portaria ausentes {lote}"
+                    )
+                escolhidas = {existem[i] for i in item}
+            mudou = ausencias.decidir(banco, c, lote, retirar=retirar, periodo=periodo, linhas=escolhidas)
             typer.echo(
                 devolutiva.quantas(mudou, "retirada do total.", "retiradas do total.")
                 if retirar
@@ -284,9 +309,13 @@ def ausentes(
             situacao = "retirada" if x["retirada"] else "mantida no total" if x["decidido_em"] else "no total"
             if x["voltou_em"]:
                 situacao = f"voltou no lote {x['voltou_em']}"
-            typer.echo(f"  {x['chave']}{valor} | {situacao}")
+            typer.echo(f"  {x['item']}. {x['chave']}{valor} | {situacao}")
     if not faltas:
         typer.echo("Nenhuma linha faltou neste lote.")
+    if len(d.ausentes) > 1 and any(f.abertas for f in faltas):
+        typer.echo(
+            f"Para decidir só uma linha, use o número dela: portaria ausentes {lote} --retirar --item 1"
+        )
     if retirar or devolver:
         _alertas(d.alertas)
         devolutiva.salvar(d, config.pasta_devolutivas())

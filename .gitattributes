@@ -2,3 +2,4 @@
 # As amostras são comparadas byte a byte: o git não pode trocar fim de linha.
 samples/** -text
 *.xlsx binary
+demo/planilhas/** -text

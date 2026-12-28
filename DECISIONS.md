@@ -214,3 +214,8 @@ uma visita e outra; o caso do mês fechado carrega a primeira versão do arquivo
 
 A página instalada no computador continua fechada para a rede. A demonstração é outro aplicativo, com 1 MB por arquivo, e a
 hospedagem só publica as rotas dela. As letras vêm do Google Fonts, então o navegador do visitante faz esse pedido ao Google.
+
+## D26 · Código aberto com a licença MIT — aceita (28/12/2026)
+O dono do projeto decidiu abrir o código e deixou a escolha da licença para a construção. A MIT é curta, conhecida e permite uso no
+trabalho sem consulta jurídica longa. As bibliotecas do projeto têm licenças compatíveis e são instaladas à parte, sem cópia
+no repositório; a do PostgreSQL (`psycopg`, LGPL) é opcional.

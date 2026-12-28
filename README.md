@@ -168,7 +168,7 @@ Agregado não é garantia de anonimato: o que protege e o que não protege está
 ## Como usar
 
 O [manual](docs/MANUAL.md) explica cada passo; aqui está o caminho curto. Baixe o projeto (botão **Code** do GitHub, ou
-`git clone`) e abra o PowerShell dentro da pasta dele, com Python 3.12 ou mais novo. Confira antes com `python --version`: se vier 3.11 ou menos, troque
+`git clone https://github.com/HubBazarim/portaria.git`) e abra o PowerShell dentro da pasta dele, com Python 3.12 ou mais novo. Confira antes com `python --version`: se vier 3.11 ou menos, troque
 `python` na primeira linha pelo caminho completo do 3.12.
 
 ```powershell
@@ -269,3 +269,8 @@ O modelo entende sinônimo, mas também liga "Frete" e "Desconto" a `valor`. Por
 **Na construção.** Código, testes e textos foram escritos com o Claude Code a partir de [docs/SPEC.md](docs/SPEC.md).
 Quem verifica são os testes, o gabarito e quatro revisões feitas por IA em sessões separadas, com os achados em
 [docs/PROGRESS.md](docs/PROGRESS.md). Nenhuma pessoa revisou o código linha a linha.
+
+## Licença
+
+[MIT](LICENSE): pode usar, copiar, mudar e distribuir, inclusive em trabalho comercial, mantendo o aviso de autoria. Vem sem
+garantia.

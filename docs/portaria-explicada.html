@@ -70,7 +70,7 @@ p:has(+ pre), p:has(+ img), p:has(+ p > img) { break-after: avoid; } p > img[src
 <tr><td>Docker</td><td>subir página e banco juntos</td><td>Um comando monta tudo igual em qualquer computador. É opcional.</td></tr>
 <tr><td>Ollama</td><td>sugerir títulos de coluna</td><td>O modelo de IA roda no seu computador e recebe só títulos e tipos, nunca valores. É opcional.</td></tr>
 <tr><td>MCP</td><td>atender agentes de IA</td><td>É um padrão aberto para ligar agentes a ferramentas. Aqui só saem somas. É opcional.</td></tr>
-<tr><td>pytest, Hypothesis e Ruff</td><td>testes e qualidade</td><td>São 585 testes nos dois bancos, parte deles com casos sorteados.</td></tr></tbody></table>
+<tr><td>pytest, Hypothesis e Ruff</td><td>testes e qualidade</td><td>São mais de 580 testes nos dois bancos, parte deles com casos sorteados.</td></tr></tbody></table>
 <p><strong>Dinheiro</strong> é guardado em centavos inteiros. Com número decimal comum de computador, somas longas acumulam diferenças de centavos.</p>
 <h3>Onde a IA entra, e onde não entra</h3>
 <p>Conferir, separar, somar e comparar são regras fixas: o mesmo arquivo dá sempre o mesmo resultado. A IA só sugere a qual coluna um título novo corresponde. No teste com 21 títulos, o modelo qwen3 4B acertou os 21, mas também ligou 6 de 8 colunas que não deviam ser ligadas. Por isso ela sugere, e uma pessoa aprova.</p>

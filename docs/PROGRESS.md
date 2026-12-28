@@ -151,4 +151,20 @@ A mesma revisão conferiu a v1.5 e achou 1 problema grave, 5 médios e 9 leves. 
 - Os passos do CI rodados à mão em um contêiner Linux, com PostgreSQL: Ruff limpo e 585 testes passam.
 - Novos: [manual de uso](MANUAL.md), com os comandos executados em uma pasta limpa, e [PDF que explica a ferramenta](portaria-explicada.pdf).
 - Corrigido ao escrever o manual: `portaria mapear` perguntava `[y/N]` e recusava "s" como resposta.
-- Não testado: o CI dentro do GitHub, Firefox e Safari.
+- Enviado a um repositório privado no GitHub em 28/12/2026. O CI passou lá: Windows, Linux e PostgreSQL.
+- Não testado: Firefox e Safari.
+
+### v1.9.1: carga lenta no PostgreSQL
+- **Conferência da v1.9:** 1 grave, 1 médio e 5 leves. Esta versão corrige o grave. Os outros ainda estão em aberto.
+- Grave: em contrato de parcelas, no PostgreSQL, a carga comum de um mês levava minutos. O lote recém-gravado não estava nas
+  estatísticas do banco, que escolhia o caminho mais lento para procurar parcelas que mudaram de mês. Nenhum dado ficava errado.
+- Agora a Portaria roda `ANALYZE` na tabela logo depois de gravar as linhas. Tempo do quarto mês, com as estatísticas em dia:
+
+| Recibos por mês | v1.9 | v1.9.1 |
+|---|---|---|
+| 2.000 | 12,8 s | menos de 1 s |
+| 4.000 | 90 s (medido na conferência) | 0,7 s |
+| 10.000 | mais de 40 s (interrompido na conferência) | 1,6 s |
+
+- Reenvio, 5.000 parcelas trocando de mês, fechamento e decisões: até 1,3 s cada.
+- 587 testes passam em SQLite e PostgreSQL. O teste novo falha no PostgreSQL sem o conserto.

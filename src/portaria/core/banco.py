@@ -271,6 +271,12 @@ class Banco:
         )
         return {linha["name"] for linha in self.consultar(sql, (tabela,))}
 
+    def contar_de_novo(self, tabela: str) -> None:
+        """Depois de gravar muitas linhas. Sem isto, o PostgreSQL supõe que o lote novo tem uma linha só, e a
+        conferência que leva um segundo passa a levar minutos. O SQLite não precisa."""
+        if self.postgres:
+            self.executar(f'ANALYZE "{tabela}"')
+
     def trocar_visao(self, nome: str, consulta: str) -> None:
         """Troca a visão sem atrapalhar quem já a lê: permissões e visões montadas em cima dela continuam."""
         if not self.postgres:

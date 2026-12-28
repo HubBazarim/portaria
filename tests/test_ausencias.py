@@ -431,3 +431,21 @@ def test_mensagem_nao_culpa_o_arquivo_pela_decisao_de_quem_opera(banco, vendas, 
     decidir(banco, vendas, 2, retirar=True)
     (pergunta,) = devolutiva.do_banco(banco, 2).perguntas
     assert "Com este arquivo e a decisão sobre as linhas que faltaram, o total passou de" in pergunta
+
+
+def test_mes_comum_de_parcelas_nao_trava_o_postgres(banco):
+    """Com a tabela já contada (o PostgreSQL faz isso sozinho), o lote novo parecia ter uma linha e a carga levava 13 s."""
+    titulo = "recibo;cpf;pago_em;comissao;situacao;observacao;centro\n"
+
+    def mes(m):
+        linhas = "".join(f"R{i};52998224725;05/{m}/2026;10,00;paga;;\n" for i in range(2000))
+        return receber(banco, validar_conteudo((titulo + linhas).encode(), f"{m}.csv", COMISSOES))
+
+    for m in ("06", "07", "08"):
+        mes(m)
+    if banco.postgres:
+        for tabela in ("dados_comissoes", "registro_lote", "ausencia", "aviso", "lote"):
+            banco.executar(f"ANALYZE {tabela}")
+        banco.executar("SET statement_timeout = '5s'")  # com a contagem em dia, leva menos de 1 s
+    assert mes("09").carga.status == "ACEITO"
+    assert comissao(banco) == 4 * 2000 * 1000

@@ -163,6 +163,7 @@ def _linhas(banco: Banco, contrato: Contrato, lote_id: int, resultado: Resultado
         f'INSERT INTO "{tabela(contrato.contrato)}" (_lote_id, _linha, {nomes}) VALUES ({marcas})',
         ((lote_id, linha.numero, *linha.valores) for linha in resultado.linhas),
     )
+    banco.contar_de_novo(tabela(contrato.contrato))
 
 
 def _preparar_tabela(banco: Banco, contrato: Contrato) -> tuple[list[dict], int]:
